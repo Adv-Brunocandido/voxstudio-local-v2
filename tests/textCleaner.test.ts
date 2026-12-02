@@ -23,6 +23,7 @@ describe('textCleaner', () => {
 
     const chunks = chunkSpeechText(text, 120);
     expect(chunks.length).toBeGreaterThanOrEqual(2);
+    expect(chunks[0]).toBe('Conforme o Art. 5º da Constituição, o Dr. Silva sustentou a tese perante a turma.');
     expect(chunks[0]).toContain('Art. 5º');
     expect(chunks[0]).toContain('Dr. Silva');
     for (const chunk of chunks) {

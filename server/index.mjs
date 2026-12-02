@@ -36,6 +36,7 @@ const MIME_TYPES = {
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.wasm': 'application/wasm',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
 };
 
@@ -359,6 +360,10 @@ async function serveStatic(reqPath, res) {
       targetPath = path.join(DIST_DIR, 'index.html');
     }
   } catch {
+    if (path.extname(cleanPath) !== '') {
+      sendError(res, 404, 'Asset not found.');
+      return;
+    }
     targetPath = path.join(DIST_DIR, 'index.html');
   }
 
@@ -417,12 +422,22 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/piper/synthesize') {
       const body = await readJsonBody(req);
-      const result = await synthesizePiper({
-        text: body.text,
-        voiceId: typeof body.voice === 'string' ? body.voice.trim() : 'pt_BR-faber-medium',
-        ratePercent: typeof body.ratePercent === 'number' ? body.ratePercent : 0,
-      });
-      sendJson(res, 200, result);
+      const ac = new AbortController();
+      const onClose = () => {
+        if (!res.writableEnded) ac.abort();
+      };
+      res.on('close', onClose);
+      try {
+        const result = await synthesizePiper({
+          text: body.text,
+          voiceId: typeof body.voice === 'string' ? body.voice.trim() : 'pt_BR-faber-medium',
+          ratePercent: typeof body.ratePercent === 'number' ? body.ratePercent : 0,
+          signal: ac.signal,
+        });
+        sendJson(res, 200, result);
+      } finally {
+        res.off('close', onClose);
+      }
       return;
     }
 

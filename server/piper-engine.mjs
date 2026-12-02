@@ -295,7 +295,7 @@ export function parseWavDurationMs(wavBuffer) {
   return null;
 }
 
-export async function synthesizePiper({ text, voiceId, ratePercent = 0 }) {
+export async function synthesizePiper({ text, voiceId, ratePercent = 0, signal }) {
   const cleanText = typeof text === 'string' ? text.trim() : '';
   if (!cleanText) {
     throw Object.assign(new Error('Texto é obrigatório para síntese Piper.'), { statusCode: 400 });
@@ -346,6 +346,7 @@ export async function synthesizePiper({ text, voiceId, ratePercent = 0 }) {
           timeout: 90000,
           maxBuffer: 2 * 1024 * 1024,
           windowsHide: true,
+          ...(signal ? { signal } : {}),
         },
         (err, _stdout, stderr) => {
           if (err) {

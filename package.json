@@ -10,7 +10,10 @@
     "dev": "node server/dev-runner.mjs",
     "build": "tsc --noEmit && node ./node_modules/vite/bin/vite.js build",
     "start": "node server/index.mjs --serve-dist",
+    "app:start": "node server/launcher.mjs start",
+    "app:stop": "node server/launcher.mjs stop",
     "setup:piper": "node server/setup-piper.mjs",
+    "setup:piper:pt": "node server/setup-piper.mjs --all-pt",
     "test": "node server/test-runner.mjs"
   },
   "dependencies": {

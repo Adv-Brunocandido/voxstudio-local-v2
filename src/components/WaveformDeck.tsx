@@ -139,6 +139,22 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
     }
   }, [zoomPx, isReady]);
 
+  useEffect(() => {
+    if (!item || !isReady) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || activeEl?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      void wsRef.current?.playPause();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [item, isReady]);
+
   const activeCue = useMemo(() => {
     if (!item || item.cues.length === 0) return null;
     return item.cues.find((c) => currentMs >= c.startMs && currentMs <= c.endMs) ?? null;

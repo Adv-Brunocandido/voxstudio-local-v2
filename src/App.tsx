@@ -280,6 +280,15 @@ export function App() {
       let blob: Blob;
 
       if (voice.provider === 'piper') {
+        if (voice.installed === false) {
+          setInstallingVoiceId(voice.id);
+          try {
+            const installedRes = await installPiperVoice(voice.id);
+            setPiperVoices(installedRes.voices);
+          } finally {
+            setInstallingVoiceId(null);
+          }
+        }
         const res = await synthesizePiper({ text: sample, voice: voice.id, ratePercent: settings.ratePercent });
         blob = base64ToBlob(res.audioBase64, res.mimeType);
       } else if (voice.provider === 'kokoro-browser') {
@@ -347,6 +356,16 @@ export function App() {
 
     try {
       const voiceId = selectedVoice?.id ?? '';
+      if (settings.provider === 'piper' && selectedVoice?.installed === false) {
+        setProgressLabel('Baixando voz neural Piper na 1ª utilização...');
+        setInstallingVoiceId(voiceId);
+        try {
+          const installedRes = await installPiperVoice(voiceId);
+          setPiperVoices(installedRes.voices);
+        } finally {
+          setInstallingVoiceId(null);
+        }
+      }
       const result = await assembleFinalAudio(
         scriptText,
         settings.provider,

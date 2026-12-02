@@ -1,0 +1,16 @@
+{
+  "name": "VoxStudio Local 2.0",
+  "short_name": "VoxStudio",
+  "description": "Estúdio privado de conversão texto-para-voz com vozes neurais em Português.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f141e",
+  "theme_color": "#1ea874",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

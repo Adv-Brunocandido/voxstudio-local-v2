@@ -13,7 +13,13 @@ function formatTimestamp(ms: number, separator: ',' | '.'): string {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}${separator}${pad(millis, 3)}`;
 }
 
+const PT_CUE_ABBREVIATION_RE =
+  /^(?:art|arts|dr|dra|drs|dras|sr|sra|srs|sras|prof|profa|inc|etc|fls|fl|p|pp|n|núm|num|obs|ex|cap|par|vol)\.$/i;
+
 function isSentenceBoundary(word: string): boolean {
+  if (PT_CUE_ABBREVIATION_RE.test(word.trim())) {
+    return false;
+  }
   return /[.!?…]["'»)\]]*$/.test(word);
 }
 

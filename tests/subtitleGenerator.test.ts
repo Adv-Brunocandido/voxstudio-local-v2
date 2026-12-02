@@ -25,4 +25,15 @@ describe('subtitleGenerator', () => {
     expect(vtt.startsWith('WEBVTT\n\n')).toBe(true);
     expect(vtt).toContain('00:00:00.000 --> 00:00:00.600\nOlá mundo!');
   });
+
+  it('keeps Portuguese abbreviations like Art. and Dr. within the same cue', () => {
+    const words: WordBoundary[] = [
+      { text: 'Art.', offsetMs: 0, durationMs: 220 },
+      { text: '5º', offsetMs: 230, durationMs: 200 },
+      { text: 'da', offsetMs: 440, durationMs: 120 },
+      { text: 'lei.', offsetMs: 570, durationMs: 260 },
+    ];
+    const cues = groupWordBoundariesToCues(words);
+    expect(cues).toEqual([{ index: 1, startMs: 0, endMs: 830, text: 'Art. 5º da lei.' }]);
+  });
 });

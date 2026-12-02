@@ -34,34 +34,38 @@ export interface AssembledAudioResult {
   readonly cues: readonly SubtitleCue[];
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext {
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new window.AudioContext();
+  }
+  return sharedAudioCtx;
+}
+
 /** Decodes any browser-supported audio Blob (WAV/MP3) to mono Float32Array samples. */
 export async function decodeBlobToMono(blob: Blob): Promise<{ samples: Float32Array; sampleRate: number }> {
-  const AudioCtx = window.AudioContext;
-  const ctx = new AudioCtx();
-  try {
-    const arrayBuffer = await blob.arrayBuffer();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    const channelCount = audioBuffer.numberOfChannels;
-    const length = audioBuffer.length;
+  const ctx = getSharedAudioContext();
+  const arrayBuffer = await blob.arrayBuffer();
+  const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+  const channelCount = audioBuffer.numberOfChannels;
+  const length = audioBuffer.length;
 
-    if (channelCount <= 1) {
-      return {
-        samples: new Float32Array(audioBuffer.getChannelData(0)),
-        sampleRate: audioBuffer.sampleRate,
-      };
-    }
-
-    const mixed = new Float32Array(length);
-    for (let ch = 0; ch < channelCount; ch += 1) {
-      const channelData = audioBuffer.getChannelData(ch);
-      for (let i = 0; i < length; i += 1) {
-        mixed[i] = (mixed[i] ?? 0) + (channelData[i] ?? 0) / channelCount;
-      }
-    }
-    return { samples: mixed, sampleRate: audioBuffer.sampleRate };
-  } finally {
-    await ctx.close().catch(() => {});
+  if (channelCount <= 1) {
+    return {
+      samples: new Float32Array(audioBuffer.getChannelData(0)),
+      sampleRate: audioBuffer.sampleRate,
+    };
   }
+
+  const mixed = new Float32Array(length);
+  for (let ch = 0; ch < channelCount; ch += 1) {
+    const channelData = audioBuffer.getChannelData(ch);
+    for (let i = 0; i < length; i += 1) {
+      mixed[i] = (mixed[i] ?? 0) + (channelData[i] ?? 0) / channelCount;
+    }
+  }
+  return { samples: mixed, sampleRate: audioBuffer.sampleRate };
 }
 
 async function synthesizeSpeechChunk(
@@ -182,8 +186,14 @@ export async function assembleFinalAudio(
       continue;
     }
     const maxChunk = provider === 'kokoro-browser' ? 420 : 650;
-    for (const chunk of chunkSpeechText(seg.text, maxChunk)) {
+    const chunks = chunkSpeechText(seg.text, maxChunk);
+    for (let idx = 0; idx < chunks.length; idx += 1) {
+      const chunk = chunks[idx];
+      if (!chunk) continue;
       expandedTasks.push({ type: 'speech', text: chunk });
+      if (chunks.length > 1 && idx < chunks.length - 1) {
+        expandedTasks.push({ type: 'silence', durationMs: 160 });
+      }
     }
   }
 

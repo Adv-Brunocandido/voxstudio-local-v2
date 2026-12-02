@@ -48,18 +48,21 @@ export function stripMarkdownForTts(input: string): string {
 }
 
 function findSentenceBreak(slice: string): number {
-  let searchEnd = slice.length;
-  while (searchEnd > Math.floor(slice.length * 0.45)) {
-    const match = /[.!?…](?=\s|$)/.exec(slice.slice(0, searchEnd).split('').reverse().join(''));
-    if (!match) break;
-    const candidateIdx = searchEnd - 1 - match.index;
-    const prefix = slice.slice(0, candidateIdx + 1);
-    if (!PT_ABBREVIATION_RE.test(prefix)) {
-      return candidateIdx + 1;
+  const minCut = Math.floor(slice.length * 0.35);
+  const re = /[.!?…]+["'»)\]]*(?=\s|$)/g;
+  let lastValidCut = -1;
+  let match: RegExpExecArray | null = re.exec(slice);
+  while (match !== null) {
+    const endIdx = match.index + match[0].length;
+    if (endIdx >= minCut) {
+      const prefix = slice.slice(0, endIdx);
+      if (!PT_ABBREVIATION_RE.test(prefix)) {
+        lastValidCut = endIdx;
+      }
     }
-    searchEnd = candidateIdx;
+    match = re.exec(slice);
   }
-  return -1;
+  return lastValidCut;
 }
 
 /**

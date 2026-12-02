@@ -1,11 +1,24 @@
 import { ensurePiperBinary, installPiperVoice } from './piper-engine.mjs';
 
-const DEFAULT_VOICE = process.argv[2] ?? 'pt_BR-faber-medium';
+const ALL_PT_VOICES = [
+  'pt_BR-faber-medium',
+  'pt_BR-cadu-medium',
+  'pt_BR-jeff-medium',
+  'pt_BR-edresson-low',
+  'pt_PT-tugao-medium',
+];
 
-console.log('[VoxStudio 2.0] Verificando binário Piper...');
+const installAllPt = process.argv.includes('--all-pt');
+const targets = installAllPt ? ALL_PT_VOICES : [process.argv[2] ?? 'pt_BR-faber-medium'];
+
+console.log('[VoxStudio 2.0] Verificando motor Piper...');
 const bin = await ensurePiperBinary();
 console.log(`[VoxStudio 2.0] Piper pronto em: ${bin}`);
 
-console.log(`[VoxStudio 2.0] Baixando voz neural "${DEFAULT_VOICE}"...`);
-const installed = await installPiperVoice(DEFAULT_VOICE);
-console.log(`[VoxStudio 2.0] Voz "${installed.name}" instalada com sucesso!`);
+for (const voiceId of targets) {
+  console.log(`[VoxStudio 2.0] Instalando voz neural "${voiceId}"...`);
+  const installed = await installPiperVoice(voiceId);
+  console.log(`[VoxStudio 2.0] Pronto: ${installed.name}`);
+}
+
+console.log(`[VoxStudio 2.0] ${targets.length} voz(es) neural(is) verificada(s).`);
