@@ -1,0 +1,31 @@
+{
+  "name": "voxstudio-local-v2",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "VoxStudio Local 2.0 — Estúdio TTS privado com vozes neurais PT-BR/PT-PT (Piper Faber/Cadu/Jeff/Edresson/Tugão + Kokoro-82M WebGPU/WASM + SAPI + Azure BYOK).",
+  "scripts": {
+    "dev:server": "node server/index.mjs",
+    "dev:client": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5178",
+    "dev": "node server/dev-runner.mjs",
+    "build": "tsc --noEmit && node ./node_modules/vite/bin/vite.js build",
+    "start": "node server/index.mjs --serve-dist",
+    "setup:piper": "node server/setup-piper.mjs",
+    "test": "node server/test-runner.mjs"
+  },
+  "dependencies": {
+    "kokoro-js": "^1.2.1",
+    "lucide-react": "^0.562.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "wavesurfer.js": "^7.12.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0",
+    "vitest": "^4.0.16"
+  }
+}

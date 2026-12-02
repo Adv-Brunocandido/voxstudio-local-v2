@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+.piper/
+*.onnx
+*.onnx.json
+*.wav
+*.mp3
+*.log
+.DS_Store
+Thumbs.db
