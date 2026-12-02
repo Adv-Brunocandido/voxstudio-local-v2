@@ -5,6 +5,7 @@ interface TopBarProps {
   readonly provider: ProviderId;
   readonly theme: ThemeMode;
   readonly sapiAvailable: boolean;
+  readonly localBackendAvailable: boolean;
   readonly onProviderChange: (provider: ProviderId) => void;
   readonly onToggleTheme: () => void;
   readonly onOpenSettings: () => void;
@@ -23,6 +24,7 @@ export function TopBar({
   provider,
   theme,
   sapiAvailable,
+  localBackendAvailable,
   onProviderChange,
   onToggleTheme,
   onOpenSettings,
@@ -44,8 +46,15 @@ export function TopBar({
 
       <nav className="provider-segmented" aria-label="Provedor de síntese de voz">
         {PROVIDERS.map((item) => {
-          const disabled = item.id === 'sapi' && !sapiAvailable;
+          const disabledLocal = !localBackendAvailable && (item.id === 'piper' || item.id === 'sapi');
+          const disabledSapi = item.id === 'sapi' && !sapiAvailable;
+          const disabled = disabledLocal || disabledSapi;
           const active = provider === item.id;
+          const title = disabledLocal
+            ? 'Disponível no modo local (npm start). Na web, use Kokoro Navegador, Azure BYOK ou Web Speech.'
+            : disabledSapi
+              ? 'SAPI disponível apenas em host Windows'
+              : undefined;
           return (
             <button
               key={item.id}
@@ -53,7 +62,7 @@ export function TopBar({
               className={`segmented-btn${active ? ' is-active' : ''}`}
               aria-pressed={active}
               disabled={disabled}
-              title={disabled ? 'SAPI disponível apenas em host Windows' : undefined}
+              title={title}
               onClick={() => onProviderChange(item.id)}
             >
               {item.label}
@@ -63,9 +72,12 @@ export function TopBar({
       </nav>
 
       <div className="topbar-actions">
-        <span className="privacy-pill" title="Zero scripts externos de rastreamento, zero anúncios">
+        <span
+          className="privacy-pill"
+          title="Zero scripts externos de rastreamento, zero anúncios"
+        >
           <ShieldCheck size={14} aria-hidden="true" />
-          0 Trackers · Local
+          {localBackendAvailable ? '0 Trackers · Local' : 'Modo Web · Kokoro Neural'}
         </span>
 
         <button

@@ -117,13 +117,43 @@ export function synthesizeSapi(
   });
 }
 
-export async function fetchAzureVoices(key: string, region: string): Promise<VoiceOption[]> {
+export async function fetchAzureVoices(
+  key: string,
+  region: string,
+  useLocalProxy = true
+): Promise<VoiceOption[]> {
+  if (!useLocalProxy) {
+    return fetchAzureVoicesDirect(key, region);
+  }
   const res = await requestJson<{ voices?: VoiceOption[] }>('/api/azure/voices', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key, region }),
   });
   return res.voices ?? [];
+}
+
+export async function fetchAzureVoicesDirect(key: string, region: string): Promise<VoiceOption[]> {
+  const cleanRegion = region.trim().toLowerCase();
+  if (!key.trim() || !/^[a-z0-9-]+$/.test(cleanRegion)) {
+    throw new Error('Chave e região Azure válidas são obrigatórias.');
+  }
+  const response = await fetch(
+    `https://${cleanRegion}.tts.speech.microsoft.com/cognitiveservices/voices/list`,
+    { headers: { 'Ocp-Apim-Subscription-Key': key.trim() } }
+  );
+  if (!response.ok) {
+    throw new Error(`Azure voices falhou (${response.status})`);
+  }
+  const voices = (await response.json()) as Array<Record<string, unknown>>;
+  return (Array.isArray(voices) ? voices : []).map((v) => ({
+    id: String(v['ShortName'] ?? ''),
+    name: `${String(v['LocalName'] ?? v['DisplayName'] ?? v['ShortName'] ?? '')} (${String(v['Locale'] ?? '')})`,
+    locale: String(v['Locale'] ?? 'en-US'),
+    gender: v['Gender'] === 'Male' || v['Gender'] === 'Female' ? v['Gender'] : 'Neutral',
+    description: String(v['VoiceType'] ?? 'Neural'),
+    provider: 'azure',
+  }));
 }
 
 export function synthesizeAzure(
@@ -135,14 +165,80 @@ export function synthesizeAzure(
     ratePercent: number;
     pitchPercent: number;
   },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  useLocalProxy = true
 ): Promise<SynthApiResponse> {
+  if (!useLocalProxy) {
+    return synthesizeAzureDirect(payload, signal);
+  }
   return requestJson<SynthApiResponse>('/api/azure/synthesize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     ...(signal ? { signal } : {}),
   });
+}
+
+function escapeXml(str: string): string {
+  return str
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return window.btoa(binary);
+}
+
+export async function synthesizeAzureDirect(
+  payload: {
+    key: string;
+    region: string;
+    text: string;
+    voice: string;
+    ratePercent: number;
+    pitchPercent: number;
+  },
+  signal?: AbortSignal
+): Promise<SynthApiResponse> {
+  const cleanRegion = payload.region.trim().toLowerCase();
+  if (!payload.key.trim() || !/^[a-z0-9-]+$/.test(cleanRegion)) {
+    throw new Error('Chave e região Azure válidas são obrigatórias.');
+  }
+  const localeMatch = /^([a-z]{2,3}-[A-Z]{2})-/i.exec(payload.voice);
+  const locale = localeMatch?.[1] ?? 'pt-BR';
+  const rateStr = `${payload.ratePercent >= 0 ? '+' : ''}${Math.round(payload.ratePercent)}%`;
+  const pitchStr = `${payload.pitchPercent >= 0 ? '+' : ''}${Math.round(payload.pitchPercent)}%`;
+  const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${escapeXml(locale)}'><voice name='${escapeXml(payload.voice)}'><prosody rate='${rateStr}' pitch='${pitchStr}'>${escapeXml(payload.text)}</prosody></voice></speak>`;
+
+  const response = await fetch(`https://${cleanRegion}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: 'POST',
+    headers: {
+      'Ocp-Apim-Subscription-Key': payload.key.trim(),
+      'Content-Type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
+    },
+    body: ssml,
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    throw new Error(`Azure synthesis falhou (${response.status})`);
+  }
+  const buf = await response.arrayBuffer();
+  return {
+    ok: true,
+    audioBase64: arrayBufferToBase64(buf),
+    mimeType: 'audio/wav',
+    wordBoundaries: [],
+  };
 }
 
 export function synthesizeOpenAiCompat(
@@ -154,14 +250,58 @@ export function synthesizeOpenAiCompat(
     text: string;
     speed: number;
   },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  useLocalProxy = true
 ): Promise<SynthApiResponse> {
+  if (!useLocalProxy) {
+    return synthesizeOpenAiCompatDirect(payload, signal);
+  }
   return requestJson<SynthApiResponse>('/api/openai-compat/synthesize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     ...(signal ? { signal } : {}),
   });
+}
+
+export async function synthesizeOpenAiCompatDirect(
+  payload: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    voice: string;
+    text: string;
+    speed: number;
+  },
+  signal?: AbortSignal
+): Promise<SynthApiResponse> {
+  const endpoint = `${payload.baseUrl.replace(/\/+$/, '')}/audio/speech`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (payload.apiKey.trim()) {
+    headers['Authorization'] = `Bearer ${payload.apiKey.trim()}`;
+  }
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: payload.model,
+      input: payload.text,
+      voice: payload.voice,
+      speed: payload.speed,
+      response_format: 'wav',
+    }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    throw new Error(`OpenAI-compat synthesis falhou (${response.status})`);
+  }
+  const buf = await response.arrayBuffer();
+  return {
+    ok: true,
+    audioBase64: arrayBufferToBase64(buf),
+    mimeType: 'audio/wav',
+    wordBoundaries: [],
+  };
 }
 
 /** Converts a base64 audio string into a Blob without network roundtrips. */

@@ -48,6 +48,7 @@ function readWebSpeechVoices(): VoiceOption[] {
 
 export function App() {
   const [settings, setSettings] = useState<StudioSettings>(() => loadSettings());
+  const [localBackendAvailable, setLocalBackendAvailable] = useState<boolean>(true);
   const [sapiAvailable, setSapiAvailable] = useState<boolean>(true);
   const [piperVoices, setPiperVoices] = useState<VoiceOption[]>([]);
   const [sapiVoices, setSapiVoices] = useState<VoiceOption[]>([]);
@@ -90,8 +91,11 @@ export function App() {
   const loadLocalCatalogs = useCallback(async (refreshSapi = false) => {
     setLoadingVoices(true);
     try {
-      const [health, piperRes] = await Promise.all([fetchHealth(), fetchPiperVoices()]);
+      const health = await fetchHealth();
+      setLocalBackendAvailable(true);
       setSapiAvailable(health.sapiAvailable);
+
+      const piperRes = await fetchPiperVoices();
       setPiperVoices(piperRes.voices);
 
       if (health.sapiAvailable) {
@@ -109,12 +113,21 @@ export function App() {
           };
         });
       }
-    } catch (err) {
-      setErrorBanner(
-        err instanceof Error
-          ? `Não foi possível conectar ao servidor local: ${err.message}`
-          : 'Erro ao consultar servidor local.'
-      );
+    } catch {
+      // Static web hosting mode (e.g. GitHub Pages) without local Node backend
+      setLocalBackendAvailable(false);
+      setSapiAvailable(false);
+      setSettings((prev) => {
+        if (prev.provider !== 'piper' && prev.provider !== 'sapi') return prev;
+        return {
+          ...prev,
+          provider: 'kokoro-browser',
+          selectedVoiceByProvider: {
+            ...prev.selectedVoiceByProvider,
+            'kokoro-browser': prev.selectedVoiceByProvider['kokoro-browser'] || 'pf_dora',
+          },
+        };
+      });
     } finally {
       setLoadingVoices(false);
     }
@@ -218,7 +231,7 @@ export function App() {
   const handleLoadAzureVoices = async (key: string, region: string): Promise<void> => {
     setLoadingAzureVoices(true);
     try {
-      const list = await fetchAzureVoices(key, region);
+      const list = await fetchAzureVoices(key, region, localBackendAvailable);
       if (list.length > 0) {
         setAzureVoices(list);
       }
@@ -283,24 +296,32 @@ export function App() {
           setSettingsModalOpen(true);
           return;
         }
-        const res = await synthesizeAzure({
-          key: settings.azure.key,
-          region: settings.azure.region,
-          text: sample,
-          voice: voice.id,
-          ratePercent: settings.ratePercent,
-          pitchPercent: settings.pitchPercent,
-        });
+        const res = await synthesizeAzure(
+          {
+            key: settings.azure.key,
+            region: settings.azure.region,
+            text: sample,
+            voice: voice.id,
+            ratePercent: settings.ratePercent,
+            pitchPercent: settings.pitchPercent,
+          },
+          undefined,
+          localBackendAvailable
+        );
         blob = base64ToBlob(res.audioBase64, res.mimeType);
       } else {
-        const res = await synthesizeOpenAiCompat({
-          baseUrl: settings.openaiCompat.baseUrl,
-          apiKey: settings.openaiCompat.apiKey,
-          model: settings.openaiCompat.model,
-          voice: voice.id,
-          text: sample,
-          speed: Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100)),
-        });
+        const res = await synthesizeOpenAiCompat(
+          {
+            baseUrl: settings.openaiCompat.baseUrl,
+            apiKey: settings.openaiCompat.apiKey,
+            model: settings.openaiCompat.model,
+            voice: voice.id,
+            text: sample,
+            speed: Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100)),
+          },
+          undefined,
+          localBackendAvailable
+        );
         blob = base64ToBlob(res.audioBase64, res.mimeType);
       }
 
@@ -337,7 +358,8 @@ export function App() {
           if (prog.modelProgressPercent !== undefined) {
             setKokoroProgress({ percent: prog.modelProgressPercent, label: prog.label });
           }
-        }
+        },
+        localBackendAvailable
       );
 
       setKokoroProgress(null);
@@ -409,6 +431,7 @@ export function App() {
         provider={settings.provider}
         theme={settings.theme}
         sapiAvailable={sapiAvailable}
+        localBackendAvailable={localBackendAvailable}
         onProviderChange={handleProviderChange}
         onToggleTheme={() =>
           setSettings((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }))

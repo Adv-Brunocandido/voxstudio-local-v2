@@ -70,6 +70,7 @@ async function synthesizeSpeechChunk(
   voiceId: string,
   settings: StudioSettings,
   signal: AbortSignal,
+  localBackendAvailable: boolean,
   onModelProgress?: (percent: number, label: string) => void
 ): Promise<{
   readonly samples: Float32Array;
@@ -121,7 +122,8 @@ async function synthesizeSpeechChunk(
         ratePercent: settings.ratePercent,
         pitchPercent: settings.pitchPercent,
       },
-      signal
+      signal,
+      localBackendAvailable
     );
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
@@ -143,7 +145,8 @@ async function synthesizeSpeechChunk(
         text,
         speed: Math.max(0.5, Math.min(2.0, speed)),
       },
-      signal
+      signal,
+      localBackendAvailable
     );
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
@@ -167,7 +170,8 @@ export async function assembleFinalAudio(
   voiceId: string,
   settings: StudioSettings,
   signal: AbortSignal,
-  onProgress?: (progress: PipelineProgress) => void
+  onProgress?: (progress: PipelineProgress) => void,
+  localBackendAvailable = true
 ): Promise<AssembledAudioResult> {
   const rawSegments = parseScriptSegments(script);
   const expandedTasks: Array<{ type: 'speech'; text: string } | { type: 'silence'; durationMs: number }> = [];
@@ -215,6 +219,7 @@ export async function assembleFinalAudio(
       voiceId,
       settings,
       signal,
+      localBackendAvailable,
       (pct, modelLabel) => {
         onProgress?.({
           completedSegments: completedSpeech,
