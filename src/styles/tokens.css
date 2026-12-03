@@ -20,97 +20,115 @@
 
 :root[data-theme='dark'],
 :root:not([data-theme]) {
-  --surface-base: hsl(224 32% 7%);
-  --surface-raised: hsla(223, 24%, 12%, 0.84);
-  --surface-overlay: hsla(222, 22%, 17%, 0.92);
-  --surface-inset: hsl(223 28% 9%);
-  --surface-editor: hsl(218 22% 15%);
-  --surface-modal: hsl(223 26% 11%);
-  --topbar-bg: hsla(223, 28%, 10%, 0.88);
+  --surface-base: hsl(226 38% 5%);
+  --surface-raised: hsla(224, 30%, 11%, 0.84);
+  --surface-overlay: hsla(222, 26%, 17%, 0.94);
+  --surface-inset: hsl(224 34% 8%);
+  --surface-editor: hsl(220 26% 14%);
+  --surface-modal: hsl(224 32% 10%);
 
-  --border-subtle: hsla(220, 28%, 85%, 0.09);
-  --border-strong: hsla(220, 28%, 85%, 0.19);
-  --border-input: hsla(220, 26%, 78%, 0.16);
+  --topbar-bg: hsla(225, 36%, 7%, 0.86);
+  --topbar-text: hsl(210 35% 97%);
+  --topbar-text-secondary: hsl(215 22% 78%);
+  --topbar-surface: hsla(223, 28%, 13%, 0.92);
+  --topbar-border: hsla(220, 32%, 85%, 0.13);
 
-  --text-primary: hsl(210 30% 96%);
-  --text-secondary: hsl(215 18% 74%);
-  --text-muted: hsl(215 14% 55%);
+  --border-subtle: hsla(220, 32%, 85%, 0.11);
+  --border-strong: hsla(220, 34%, 88%, 0.23);
+  --border-input: hsla(220, 30%, 82%, 0.19);
 
-  --accent: hsl(160 72% 40%);
-  --accent-hover: hsl(160 72% 46%);
-  --accent-contrast: hsl(222 30% 7%);
-  --accent-muted: hsla(160, 72%, 40%, 0.15);
-  --accent-border: hsla(160, 72%, 42%, 0.42);
+  --text-primary: hsl(210 38% 98%);
+  --text-secondary: hsl(215 24% 85%);
+  --text-muted: hsl(215 18% 68%);
 
-  --accent-indigo: hsl(239 62% 58%);
-  --accent-indigo-hover: hsl(239 64% 64%);
-  --accent-indigo-shadow: hsla(239, 70%, 55%, 0.28);
+  --accent: hsl(160 76% 42%);
+  --accent-hover: hsl(160 76% 48%);
+  --accent-contrast: hsl(224 38% 6%);
+  --accent-muted: hsla(160, 76%, 42%, 0.16);
+  --accent-border: hsla(160, 76%, 46%, 0.44);
+
+  --accent-indigo: hsl(239 68% 60%);
+  --accent-indigo-hover: hsl(239 72% 66%);
+  --accent-indigo-shadow: hsla(239, 70%, 55%, 0.32);
 
   --bg-ambient:
-    radial-gradient(ellipse 80% 50% at 15% -10%, hsla(160, 70%, 38%, 0.12), transparent 60%),
-    radial-gradient(ellipse 70% 45% at 88% -8%, hsla(239, 65%, 56%, 0.14), transparent 58%);
+    radial-gradient(ellipse 75% 48% at 12% -6%, hsla(160, 72%, 40%, 0.14), transparent 58%),
+    radial-gradient(ellipse 68% 44% at 88% -6%, hsla(239, 68%, 58%, 0.16), transparent 56%),
+    linear-gradient(hsla(218, 40%, 80%, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, hsla(218, 40%, 80%, 0.035) 1px, transparent 1px);
+  --bg-ambient-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
 
-  --status-success: hsl(152 68% 48%);
-  --status-success-bg: hsla(152, 68%, 48%, 0.14);
-  --status-warning: hsl(38 90% 56%);
-  --status-warning-bg: hsla(38, 90%, 56%, 0.14);
-  --status-danger: hsl(0 78% 64%);
-  --status-danger-bg: hsla(0, 78%, 64%, 0.14);
-  --status-info: hsl(204 82% 62%);
-  --status-info-bg: hsla(204, 82%, 62%, 0.14);
+  --status-success: hsl(152 72% 52%);
+  --status-success-bg: hsla(152, 68%, 48%, 0.16);
+  --status-warning: hsl(38 92% 60%);
+  --status-warning-bg: hsla(38, 90%, 56%, 0.16);
+  --status-danger: hsl(0 82% 66%);
+  --status-danger-bg: hsla(0, 78%, 64%, 0.16);
+  --status-info: hsl(204 86% 66%);
+  --status-info-bg: hsla(204, 82%, 62%, 0.16);
 
-  --wave-unplayed: hsl(220 14% 32%);
-  --wave-progress: hsl(160 72% 44%);
-  --wave-cursor: hsl(210 25% 96%);
+  --wave-unplayed: hsl(218 18% 36%);
+  --wave-progress: hsl(160 76% 46%);
+  --wave-cursor: hsl(210 35% 98%);
 
-  --shadow-card: 0 10px 30px hsla(224, 45%, 2%, 0.42), inset 0 1px 0 hsla(220, 30%, 95%, 0.05);
-  --shadow-modal: 0 24px 48px hsla(0, 0%, 0%, 0.62);
+  --shadow-card: 0 14px 36px hsla(226, 55%, 2%, 0.55), inset 0 1px 0 hsla(210, 40%, 96%, 0.08);
+  --shadow-modal: 0 24px 48px hsla(0, 0%, 0%, 0.68);
 }
 
 :root[data-theme='light'] {
-  --surface-base: hsl(216 26% 87%);
-  --surface-raised: hsla(0, 0%, 100%, 0.96);
-  --surface-overlay: hsl(216 24% 91%);
-  --surface-inset: hsl(216 26% 93%);
-  --surface-editor: hsl(216 30% 94%);
-  --surface-modal: hsl(0 0% 100%);
-  --topbar-bg: hsla(216, 30%, 98%, 0.94);
-
-  --border-subtle: hsl(216 20% 76%);
-  --border-strong: hsl(216 20% 60%);
-  --border-input: hsl(216 22% 68%);
-
-  --text-primary: hsl(222 38% 11%);
-  --text-secondary: hsl(220 20% 30%);
-  --text-muted: hsl(220 14% 44%);
-
-  --accent: hsl(160 76% 32%);
-  --accent-hover: hsl(160 76% 27%);
-  --accent-contrast: hsl(0 0% 100%);
-  --accent-muted: hsla(160, 76%, 32%, 0.12);
-  --accent-border: hsla(160, 76%, 32%, 0.38);
-
-  --accent-indigo: hsl(239 62% 48%);
-  --accent-indigo-hover: hsl(239 64% 42%);
-  --accent-indigo-shadow: hsla(239, 62%, 46%, 0.22);
+  /* Parte externa clara e luminosa */
+  --surface-base: hsl(214 36% 95%);
+  --topbar-bg: hsla(214, 45%, 99%, 0.94);
+  --topbar-text: hsl(222 44% 11%);
+  --topbar-text-secondary: hsl(220 24% 30%);
+  --topbar-surface: hsl(214 28% 89%);
+  --topbar-border: hsl(216 22% 76%);
 
   --bg-ambient:
-    radial-gradient(ellipse 80% 45% at 15% -10%, hsla(160, 60%, 45%, 0.08), transparent 60%),
-    radial-gradient(ellipse 70% 45% at 88% -8%, hsla(239, 60%, 55%, 0.08), transparent 58%);
+    radial-gradient(ellipse 75% 46% at 12% -6%, hsla(160, 68%, 44%, 0.10), transparent 58%),
+    radial-gradient(ellipse 68% 44% at 88% -6%, hsla(239, 64%, 58%, 0.11), transparent 56%),
+    linear-gradient(hsla(220, 32%, 38%, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, hsla(220, 32%, 38%, 0.045) 1px, transparent 1px);
+  --bg-ambient-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
 
-  --status-success: hsl(152 74% 28%);
-  --status-success-bg: hsla(152, 72%, 34%, 0.12);
-  --status-warning: hsl(34 86% 36%);
-  --status-warning-bg: hsla(34, 86%, 45%, 0.14);
-  --status-danger: hsl(0 72% 44%);
-  --status-danger-bg: hsla(0, 72%, 48%, 0.12);
-  --status-info: hsl(204 78% 36%);
-  --status-info-bg: hsla(204, 78%, 45%, 0.12);
+  /* Janelas escuras estilo glassmorphism fintech com fonte de alto contraste */
+  --surface-raised: hsla(223, 32%, 11%, 0.96);
+  --surface-overlay: hsl(222 25% 19%);
+  --surface-inset: hsl(224 34% 8%);
+  --surface-editor: hsl(220 27% 15%);
+  --surface-modal: hsl(223 34% 10%);
 
-  --wave-unplayed: hsl(216 18% 72%);
-  --wave-progress: hsl(160 76% 32%);
-  --wave-cursor: hsl(222 34% 14%);
+  --border-subtle: hsla(216, 36%, 85%, 0.15);
+  --border-strong: hsla(216, 38%, 88%, 0.29);
+  --border-input: hsla(216, 34%, 84%, 0.25);
 
-  --shadow-card: 0 6px 20px hsla(220, 28%, 22%, 0.09), 0 1px 3px hsla(220, 28%, 22%, 0.06);
-  --shadow-modal: 0 24px 48px hsla(220, 25%, 15%, 0.22);
+  --text-primary: hsl(210 40% 98%);
+  --text-secondary: hsl(215 26% 86%);
+  --text-muted: hsl(215 20% 71%);
+
+  --accent: hsl(160 76% 42%);
+  --accent-hover: hsl(160 76% 48%);
+  --accent-contrast: hsl(224 38% 6%);
+  --accent-muted: hsla(160, 76%, 44%, 0.17);
+  --accent-border: hsla(160, 76%, 46%, 0.46);
+
+  --accent-indigo: hsl(239 68% 60%);
+  --accent-indigo-hover: hsl(239 72% 66%);
+  --accent-indigo-shadow: hsla(239, 70%, 54%, 0.30);
+
+  --status-success: hsl(152 72% 52%);
+  --status-success-bg: hsla(152, 68%, 48%, 0.16);
+  --status-warning: hsl(38 92% 60%);
+  --status-warning-bg: hsla(38, 90%, 56%, 0.16);
+  --status-danger: hsl(0 82% 66%);
+  --status-danger-bg: hsla(0, 78%, 64%, 0.16);
+  --status-info: hsl(204 86% 66%);
+  --status-info-bg: hsla(204, 82%, 62%, 0.16);
+
+  --wave-unplayed: hsl(218 18% 36%);
+  --wave-progress: hsl(160 76% 46%);
+  --wave-cursor: hsl(210 35% 98%);
+
+  --shadow-card: 0 18px 42px hsla(222, 42%, 14%, 0.22), 0 4px 12px hsla(222, 42%, 14%, 0.12), inset 0 1px 0 hsla(210, 45%, 96%, 0.08);
+  --shadow-modal: 0 24px 48px hsla(220, 38%, 8%, 0.48);
 }

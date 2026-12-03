@@ -6,6 +6,7 @@ import {
   Moon,
   PackageCheck,
   Settings2,
+  ShieldCheck,
   Sun,
 } from 'lucide-react';
 import type { AppTab, ProviderId, ThemeMode, UiScale } from '../core/types';
@@ -69,7 +70,7 @@ export function TopBar({
           </div>
           <div>
             <h1 className="brand-title">
-              VoxStudio Local <span className="version-pill">v2.4</span>
+              VoxStudio Local <span className="version-pill">v2.4.1</span>
             </h1>
             <p className="brand-subtitle">
               {localBackendAvailable ? 'Local Rápido · 7 Vozes PT · MP3/WAV' : 'Web Neural · 7 Vozes PT · MP3/WAV'}
@@ -99,6 +100,18 @@ export function TopBar({
         </nav>
 
         <div className="topbar-actions">
+          <span
+            className="trust-pill"
+            title={
+              localBackendAvailable
+                ? 'Processamento local privado na sua máquina (sem envio para terceiros)'
+                : 'Execução neural privada diretamente no seu navegador (sem servidor externo)'
+            }
+          >
+            <ShieldCheck size={14} aria-hidden="true" />
+            <span>Privado</span>
+          </span>
+
           <div className="provider-select-wrap">
             <label htmlFor="topbar-provider-select" className="sr-only">
               Motor de voz

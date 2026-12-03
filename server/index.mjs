@@ -508,7 +508,7 @@ const server = http.createServer(async (req, res) => {
       const installedCount = piperState.voices.filter((v) => v.installed).length;
       sendJson(res, 200, {
         ok: true,
-        version: '2.4.0',
+        version: '2.4.1',
         engine: 'voxstudio-local-v2',
         platform: process.platform,
         sapiAvailable: process.platform === 'win32',
