@@ -1,7 +1,7 @@
 {
-  "name": "VoxStudio Local 2.0",
+  "name": "VoxStudio Local 2.4",
   "short_name": "VoxStudio",
-  "description": "Estúdio privado de conversão texto-para-voz com vozes neurais em Português.",
+  "description": "Estúdio e Leitor privado de conversão texto-para-voz com vozes neurais em Português.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0f141e",
