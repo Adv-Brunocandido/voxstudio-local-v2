@@ -8,16 +8,18 @@ import {
   Settings2,
   Sun,
 } from 'lucide-react';
-import type { AppTab, ProviderId, ThemeMode } from '../core/types';
+import type { AppTab, ProviderId, ThemeMode, UiScale } from '../core/types';
 
 interface TopBarProps {
   readonly activeTab: AppTab;
   readonly provider: ProviderId;
   readonly theme: ThemeMode;
+  readonly uiScale: UiScale;
   readonly sapiAvailable: boolean;
   readonly localBackendAvailable: boolean;
   readonly onTabChange: (tab: AppTab) => void;
   readonly onProviderChange: (provider: ProviderId) => void;
+  readonly onUiScaleChange: (scale: UiScale) => void;
   readonly onToggleTheme: () => void;
   readonly onOpenSettings: () => void;
 }
@@ -31,7 +33,7 @@ const APP_TABS: readonly { readonly id: AppTab; readonly label: string }[] = [
 
 const PROVIDERS: readonly { readonly id: ProviderId; readonly label: string; readonly localOnly?: boolean }[] = [
   { id: 'piper', label: 'Piper Neural (Local Offline)', localOnly: true },
-  { id: 'piper-browser', label: 'Piper Navegador (PT-BR Web)' },
+  { id: 'piper-browser', label: 'Piper Navegador (7 Vozes PT)' },
   { id: 'azure', label: 'Azure F0 (Francisca / Antonio)' },
   { id: 'sapi', label: 'SAPI Windows (Local)', localOnly: true },
   { id: 'kokoro-browser', label: 'Kokoro Navegador (Inglês)' },
@@ -39,14 +41,22 @@ const PROVIDERS: readonly { readonly id: ProviderId; readonly label: string; rea
   { id: 'webspeech', label: 'Web Speech (Navegador)' },
 ];
 
+const SCALE_OPTIONS: readonly { readonly id: UiScale; readonly label: string; readonly title: string }[] = [
+  { id: 'normal', label: 'A', title: 'Tamanho padrão ampliado (17px)' },
+  { id: 'large', label: 'A+', title: 'Texto e botões grandes (19px)' },
+  { id: 'xlarge', label: 'A++', title: 'Texto e botões extra grandes (21px)' },
+];
+
 export function TopBar({
   activeTab,
   provider,
   theme,
+  uiScale,
   sapiAvailable,
   localBackendAvailable,
   onTabChange,
   onProviderChange,
+  onUiScaleChange,
   onToggleTheme,
   onOpenSettings,
 }: TopBarProps) {
@@ -55,14 +65,14 @@ export function TopBar({
       <div className="topbar">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            <AudioWaveform size={20} />
+            <AudioWaveform size={22} />
           </div>
           <div>
             <h1 className="brand-title">
-              VoxStudio Local <span className="version-pill">v2.2</span>
+              VoxStudio Local <span className="version-pill">v2.3</span>
             </h1>
             <p className="brand-subtitle">
-              {localBackendAvailable ? 'Modo Local Rápido · MP3/WAV' : 'Modo Web · MP3/WAV'}
+              {localBackendAvailable ? 'Local Rápido · 7 Vozes PT · MP3/WAV' : 'Web Neural · 7 Vozes PT · MP3/WAV'}
             </p>
           </div>
         </div>
@@ -78,10 +88,10 @@ export function TopBar({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onTabChange(tab.id)}
               >
-                {tab.id === 'studio' && <Mic size={16} aria-hidden="true" />}
-                {tab.id === 'reader' && <BookOpenText size={16} aria-hidden="true" />}
-                {tab.id === 'lexicon' && <BookOpen size={16} aria-hidden="true" />}
-                {tab.id === 'packs' && <PackageCheck size={16} aria-hidden="true" />}
+                {tab.id === 'studio' && <Mic size={17} aria-hidden="true" />}
+                {tab.id === 'reader' && <BookOpenText size={17} aria-hidden="true" />}
+                {tab.id === 'lexicon' && <BookOpen size={17} aria-hidden="true" />}
+                {tab.id === 'packs' && <PackageCheck size={17} aria-hidden="true" />}
                 <span>{tab.label}</span>
               </button>
             );
@@ -114,6 +124,21 @@ export function TopBar({
             </select>
           </div>
 
+          <div className="font-scale-group" role="group" aria-label="Tamanho da letra e dos botões">
+            {SCALE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`scale-btn${uiScale === opt.id ? ' is-active' : ''}`}
+                aria-pressed={uiScale === opt.id}
+                title={opt.title}
+                onClick={() => onUiScaleChange(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             className="icon-btn"
@@ -121,7 +146,7 @@ export function TopBar({
             aria-label="Configurar provedores e chave Azure F0"
             title="Configurar Azure F0 (Francisca/Antonio) e OpenAI/Kokoro API"
           >
-            <Settings2 size={16} aria-hidden="true" />
+            <Settings2 size={17} aria-hidden="true" />
             <span>Chaves / API</span>
           </button>
 
@@ -132,7 +157,7 @@ export function TopBar({
             aria-label={theme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
             title={theme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
           >
-            {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+            {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
           </button>
         </div>
       </div>

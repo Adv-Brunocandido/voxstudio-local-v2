@@ -8,6 +8,21 @@ const CATALOG_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const PIPER_CATALOG = [
   {
+    id: 'pt_BR-dii-high',
+    name: '[Feminina] Dii — Natural Alta Qualidade (PT-BR)',
+    locale: 'pt-BR',
+    languageName: 'Português (Brasil)',
+    gender: 'Female',
+    quality: 'high',
+    recommended: true,
+    sizeMb: 112.0,
+    numSpeakers: 1,
+    description: 'Voz neural feminina brasileira em alta definição (Phoonnx / Piper VITS high)',
+    modelUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx',
+    configUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx.json',
+    localFilename: 'pt_BR-dii-high.onnx',
+  },
+  {
     id: 'pt_BR-faber-medium',
     name: '[Masculina] Faber — Natural (Recomendada)',
     locale: 'pt-BR',
@@ -20,6 +35,21 @@ export const PIPER_CATALOG = [
     description: 'Voz neural brasileira natural e equilibrada (Piper VITS medium)',
     modelPath: 'pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx',
     localFilename: 'pt_BR-faber-medium.onnx',
+  },
+  {
+    id: 'pt_BR-miro-high',
+    name: '[Masculina] Miro — Alta Qualidade (PT-BR)',
+    locale: 'pt-BR',
+    languageName: 'Português (Brasil)',
+    gender: 'Male',
+    quality: 'high',
+    recommended: false,
+    sizeMb: 112.0,
+    numSpeakers: 1,
+    description: 'Voz neural masculina brasileira em alta definição (Phoonnx / Piper VITS high)',
+    modelUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_miro/resolve/main/miro_pt-BR.onnx',
+    configUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_miro/resolve/main/miro_pt-BR.onnx.json',
+    localFilename: 'pt_BR-miro-high.onnx',
   },
   {
     id: 'pt_BR-cadu-medium',

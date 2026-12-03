@@ -1,7 +1,9 @@
 import { ensurePiperBinary, installPiperVoice } from './piper-engine.mjs';
 
 const ALL_PT_VOICES = [
+  'pt_BR-dii-high',
   'pt_BR-faber-medium',
+  'pt_BR-miro-high',
   'pt_BR-cadu-medium',
   'pt_BR-jeff-medium',
   'pt_BR-edresson-low',

@@ -1,4 +1,4 @@
-import type { Mp3Bitrate, ProviderId, StudioSettings } from './types';
+import type { Mp3Bitrate, ProviderId, StudioSettings, UiScale } from './types';
 
 const SETTINGS_KEY = 'voxstudio.settings.v3';
 const LEGACY_SETTINGS_KEY = 'voxstudio.settings.v2';
@@ -7,10 +7,11 @@ const INVALID_KOKORO_BROWSER_IDS = new Set(['pf_dora', 'pm_alex', 'pm_santa']);
 
 export const DEFAULT_SETTINGS: StudioSettings = {
   theme: 'dark',
+  uiScale: 'normal',
   provider: 'piper',
   selectedVoiceByProvider: {
-    piper: 'pt_BR-faber-medium',
-    'piper-browser': 'pt_BR-faber-medium',
+    piper: 'pt_BR-dii-high',
+    'piper-browser': 'pt_BR-dii-high',
     'kokoro-browser': 'af_heart',
     sapi: 'Microsoft Maria Desktop',
     azure: 'pt-BR-FranciscaNeural',
@@ -53,6 +54,11 @@ function clampMp3Bitrate(value: unknown): Mp3Bitrate {
   return 128;
 }
 
+function clampUiScale(value: unknown): UiScale {
+  if (value === 'large' || value === 'xlarge') return value;
+  return 'normal';
+}
+
 /** Loads persisted studio v3 settings (with safe migration from v2) from localStorage. */
 export function loadSettings(): StudioSettings {
   try {
@@ -63,6 +69,7 @@ export function loadSettings(): StudioSettings {
 
     const record = parsed as Record<string, unknown>;
     const theme = record['theme'] === 'light' ? 'light' : 'dark';
+    const uiScale = clampUiScale(record['uiScale']);
     const provider = isProviderId(record['provider']) ? record['provider'] : DEFAULT_SETTINGS.provider;
 
     const voiceMapRaw =
@@ -101,6 +108,7 @@ export function loadSettings(): StudioSettings {
 
     return {
       theme,
+      uiScale,
       provider,
       selectedVoiceByProvider: {
         piper:
@@ -170,5 +178,6 @@ export function saveSettings(settings: StudioSettings): void {
     // Ignore storage quota errors
   }
   document.documentElement.dataset['theme'] = settings.theme;
+  document.documentElement.dataset['scale'] = settings.uiScale;
   document.documentElement.style.colorScheme = settings.theme;
 }

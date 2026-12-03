@@ -42,6 +42,20 @@ async function copyOrtFiles() {
     copiedCount += 1;
   }
 
+  // Copy local piper-phonemize wrapper so browser Piper runs 100% same-origin with RAM-cached sessions
+  const phonemizerSrc = path.join(
+    PROJECT_ROOT,
+    'node_modules',
+    '@diffusionstudio',
+    'vits-web',
+    'dist',
+    'piper-DeOu3H9E.js'
+  );
+  if (fsSync.existsSync(phonemizerSrc)) {
+    await fs.copyFile(phonemizerSrc, path.join(DEST_DIR, 'piper-phonemize.mjs'));
+    copiedCount += 1;
+  }
+
   console.log(`[copy-ort] ${copiedCount} arquivos copiados para public/ort/.`);
 }
 

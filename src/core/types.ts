@@ -13,6 +13,8 @@ export type Mp3Bitrate = 96 | 128 | 192;
 
 export type ThemeMode = 'dark' | 'light';
 
+export type UiScale = 'normal' | 'large' | 'xlarge';
+
 export type GenderFilter = 'all' | 'Male' | 'Female';
 
 export interface VoiceOption {
@@ -84,6 +86,7 @@ export interface OpenAiCompatConfig {
 
 export interface StudioSettings {
   readonly theme: ThemeMode;
+  readonly uiScale: UiScale;
   readonly provider: ProviderId;
   readonly selectedVoiceByProvider: Record<ProviderId, string>;
   readonly ratePercent: number;
@@ -102,6 +105,9 @@ export interface HistoryItem {
   readonly voiceName: string;
   readonly previewText: string;
   readonly durationMs: number;
+  readonly sampleRate: number;
+  readonly rawSamples: Float32Array;
+  readonly mp3Bitrate: Mp3Bitrate;
   readonly wavUrl: string;
   readonly wavBlob: Blob;
   readonly mp3Url: string;

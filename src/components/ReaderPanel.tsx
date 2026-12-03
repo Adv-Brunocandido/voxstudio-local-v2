@@ -42,6 +42,7 @@ import {
   computeReadingProgressPercent,
   formatDurationClock,
 } from '../core/reader';
+import { attachRealtimeProsody, updateRealtimeProsody } from '../core/realtimeAudio';
 import type { StudioSettings, VoiceOption } from '../core/types';
 import { encodePcm16Wav } from '../core/wavEncoder';
 
@@ -116,7 +117,10 @@ export function ReaderPanel({
   const activeChunkRef = useRef(0);
   const offsetSecRef = useRef(0);
   const activeDocRef = useRef<ReaderDocument | null>(null);
-  const synthesizedTempoRef = useRef<number>(1.0);
+  const rateRef = useRef<number>(settings.ratePercent);
+  rateRef.current = settings.ratePercent;
+  const pitchRef = useRef<number>(settings.pitchSemitones);
+  pitchRef.current = settings.pitchSemitones;
   const abortRef = useRef<AbortController | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
   const prefetchTimerRef = useRef<number | null>(null);
@@ -181,14 +185,12 @@ export function ReaderPanel({
     setIsBuffering(false);
   }, [clearPrefetchTimer]);
 
-  // Adjust live playback speed smoothly when slider moves during playback
+  // Real-time instantaneous pitch & speed update without restarting audio
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !isPlaying) return;
-    const desiredTempo = Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100));
-    const ratio = desiredTempo / (synthesizedTempoRef.current || 1.0);
-    audio.playbackRate = Math.max(0.5, Math.min(2.0, ratio));
-  }, [settings.ratePercent, isPlaying]);
+    if (!audio || settings.provider === 'webspeech') return;
+    updateRealtimeProsody(audio, settings.ratePercent, settings.pitchSemitones);
+  }, [settings.ratePercent, settings.pitchSemitones, settings.provider]);
 
   useEffect(() => {
     let cancelled = false;
@@ -275,12 +277,13 @@ export function ReaderPanel({
 
   const loadOrSynthChunkWav = useCallback(
     async (chunkText: string, signal: AbortSignal): Promise<{ wavBuffer: ArrayBuffer; durationMs: number }> => {
+      // Cache neutral audio so moving pitch/speed sliders never invalidates blocks!
       const cacheKey = computeChunkCacheKey({
         text: chunkText,
         provider: settings.provider,
         voiceId,
-        ratePercent: settings.ratePercent,
-        pitchSemitones: settings.pitchSemitones,
+        ratePercent: 0,
+        pitchSemitones: 0,
         lexiconHash,
       });
 
@@ -297,7 +300,8 @@ export function ReaderPanel({
         settings,
         signal,
         localBackendAvailable,
-        (_pct, label) => setStatusNote(label)
+        (_pct, label) => setStatusNote(label),
+        false
       );
       const wavBuffer = encodePcm16Wav(res.samples, res.sampleRate);
       const durationMs = Math.round((res.samples.length / res.sampleRate) * 1000);
@@ -365,7 +369,6 @@ export function ReaderPanel({
       setStatusNote(`Preparando bloco ${index + 1} de ${doc.chunks.length}...`);
 
       try {
-        const activeTempo = Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100));
         const { wavBuffer, durationMs } = await loadOrSynthChunkWav(chunkText, controller.signal);
         if (controller.signal.aborted) return;
 
@@ -377,9 +380,8 @@ export function ReaderPanel({
 
         const audio = audioRef.current ?? new Audio();
         audioRef.current = audio;
-        synthesizedTempoRef.current = activeTempo;
         audio.src = blobUrl;
-        audio.playbackRate = 1.0;
+        attachRealtimeProsody(audio, rateRef.current, pitchRef.current);
         setChunkDurationSec(durationMs / 1000);
 
         audio.ontimeupdate = () => {
@@ -619,7 +621,8 @@ export function ReaderPanel({
         controller.signal,
         (prog) => setStatusNote(prog.label),
         localBackendAvailable,
-        lexicon
+        lexicon,
+        true
       );
       const safeName = activeDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
       downloadBlob(result.mp3Blob, `${safeName}.mp3`);

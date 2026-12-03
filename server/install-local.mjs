@@ -9,7 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 const PERMANENT_PT_VOICES = [
+  'pt_BR-dii-high',
   'pt_BR-faber-medium',
+  'pt_BR-miro-high',
   'pt_BR-cadu-medium',
   'pt_BR-jeff-medium',
   'pt_BR-edresson-low',
@@ -34,7 +36,7 @@ function createWindowsShortcut(lnkPath, targetCmd, workingDir, description) {
 }
 
 async function main() {
-  console.log('=== Instalador Local — VoxStudio Local v2.2.0 ===');
+  console.log('=== Instalador Local — VoxStudio Local v2.3.0 ===');
 
   if (!fsSync.existsSync(path.join(PROJECT_ROOT, 'node_modules'))) {
     console.log('[1/4] Instalando dependências Node.js...');
@@ -84,7 +86,7 @@ async function main() {
           lnk,
           startCmd,
           PROJECT_ROOT,
-          'VoxStudio Local v2.2 — Estúdio & Leitor Neural Offline'
+          'VoxStudio Local v2.3 — Estúdio & Leitor Neural Offline'
         );
         console.log(`      ✓ Atalho: ${lnk}`);
       }

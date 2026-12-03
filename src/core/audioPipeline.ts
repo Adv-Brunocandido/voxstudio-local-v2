@@ -30,6 +30,8 @@ export interface PipelineProgress {
 }
 
 export interface AssembledAudioResult {
+  readonly rawSamples: Float32Array;
+  readonly sampleRate: number;
   readonly wavBlob: Blob;
   readonly wavUrl: string;
   readonly mp3Blob: Blob;
@@ -93,7 +95,11 @@ function scaleWordBoundaries(
   }));
 }
 
-/** Synthesizes one speech chunk with universal DSP pitch/speed applied. */
+/**
+ * Synthesizes one speech chunk.
+ * When `bakeProsody = false` (default for instant playback), synthesizes fast neutral PCM
+ * so Web Audio applies live speed & pitch in real time without ever restarting audio.
+ */
 export async function synthesizeProcessedChunk(
   provider: ProviderId,
   text: string,
@@ -101,50 +107,52 @@ export async function synthesizeProcessedChunk(
   settings: StudioSettings,
   signal: AbortSignal,
   localBackendAvailable: boolean,
-  onModelProgress?: (percent: number, label: string) => void
+  onModelProgress?: (percent: number, label: string) => void,
+  bakeProsody = false
 ): Promise<{
   readonly samples: Float32Array;
   readonly sampleRate: number;
   readonly wordBoundaries: readonly WordBoundary[];
 }> {
-  const tempoFactor = Math.max(0.5, Math.min(2.0, Number((1 + settings.ratePercent / 100).toFixed(2))));
-  const semitones = Math.max(-12, Math.min(12, settings.pitchSemitones));
+  const effRate = bakeProsody ? settings.ratePercent : 0;
+  const effSemitones = bakeProsody ? settings.pitchSemitones : 0;
+  const tempoFactor = Math.max(0.5, Math.min(2.0, Number((1 + effRate / 100).toFixed(2))));
+  const semitones = Math.max(-12, Math.min(12, effSemitones));
 
   let rawSamples: Float32Array;
   let sampleRate: number;
   let rawBoundaries: readonly WordBoundary[] = [];
   let applyTempoDsp = false;
-  let applyPitchDsp = true;
+  let applyPitchDsp = bakeProsody;
 
   if (provider === 'piper') {
-    const res = await synthesizePiper({ text, voice: voiceId, ratePercent: settings.ratePercent }, signal);
+    const res = await synthesizePiper({ text, voice: voiceId, ratePercent: effRate }, signal);
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
     rawSamples = decoded.samples;
     sampleRate = decoded.sampleRate;
   } else if (provider === 'piper-browser') {
-    const blob = await synthesizePiperBrowser(text, voiceId || 'pt_BR-faber-medium', onModelProgress);
+    const blob = await synthesizePiperBrowser(text, voiceId || 'pt_BR-dii-high', onModelProgress);
     const decoded = await decodeBlobToMono(blob);
     rawSamples = decoded.samples;
     sampleRate = decoded.sampleRate;
-    applyTempoDsp = true;
+    applyTempoDsp = bakeProsody;
   } else if (provider === 'kokoro-browser') {
     const blob = await synthesizeKokoroBrowser(text, voiceId || 'af_heart', tempoFactor, onModelProgress);
     const decoded = await decodeBlobToMono(blob);
     rawSamples = decoded.samples;
     sampleRate = decoded.sampleRate;
   } else if (provider === 'sapi') {
-    // Synthesize SAPI at natural rate (0) and apply high-precision WSOLA speed + pitch
     const res = await synthesizeSapi({ text, voice: voiceId, ratePercent: 0 }, signal);
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
     rawSamples = decoded.samples;
     sampleRate = decoded.sampleRate;
     rawBoundaries = res.wordBoundaries;
-    applyTempoDsp = true;
+    applyTempoDsp = bakeProsody;
   } else if (provider === 'azure') {
     if (!settings.azure.key.trim()) {
-      throw new Error('Configure sua chave Azure Speech nas configurações do provedor (BYOK).');
+      throw new Error('Configure sua chave Azure Speech (F0 grátis) em Chaves / API para usar Francisca e Antonio.');
     }
     const res = await synthesizeAzure(
       {
@@ -152,8 +160,8 @@ export async function synthesizeProcessedChunk(
         region: settings.azure.region,
         text,
         voice: voiceId || 'pt-BR-FranciscaNeural',
-        ratePercent: settings.ratePercent,
-        pitchSemitones: settings.pitchSemitones,
+        ratePercent: effRate,
+        pitchSemitones: semitones,
       },
       signal,
       localBackendAvailable
@@ -185,10 +193,13 @@ export async function synthesizeProcessedChunk(
   }
 
   const rawDurationMs = Math.round((rawSamples.length / sampleRate) * 1000);
-  const processedSamples = await applyProsodyAsync(rawSamples, sampleRate, {
-    tempo: applyTempoDsp ? tempoFactor : 1.0,
-    semitones: applyPitchDsp ? semitones : 0,
-  });
+  const processedSamples =
+    applyTempoDsp || applyPitchDsp
+      ? await applyProsodyAsync(rawSamples, sampleRate, {
+          tempo: applyTempoDsp ? tempoFactor : 1.0,
+          semitones: applyPitchDsp ? semitones : 0,
+        })
+      : rawSamples;
 
   const processedDurationMs = Math.round((processedSamples.length / sampleRate) * 1000);
   const wordBoundaries =
@@ -203,7 +214,7 @@ export async function synthesizeProcessedChunk(
   };
 }
 
-/** Convenience helper for voice preview with active DSP pitch/speed. */
+/** Synthesizes neutral preview WAV blob for real-time Web Audio playback. */
 export async function synthesizePreviewBlob(
   provider: ProviderId,
   text: string,
@@ -222,15 +233,33 @@ export async function synthesizePreviewBlob(
     settings,
     signal,
     localBackendAvailable,
-    onModelProgress
+    onModelProgress,
+    false
   );
   return new Blob([encodePcm16Wav(chunk.samples, chunk.sampleRate)], { type: 'audio/wav' });
 }
 
+/** Exports modified MP3 or WAV applying active pitch/speed in background Worker. */
+export async function exportWithProsody(
+  rawSamples: Float32Array,
+  sampleRate: number,
+  ratePercent: number,
+  pitchSemitones: number,
+  format: 'mp3' | 'wav',
+  mp3Bitrate: StudioSettings['mp3Bitrate']
+): Promise<Blob> {
+  const tempo = Math.max(0.5, Math.min(2.0, Number((1 + ratePercent / 100).toFixed(2))));
+  const semitones = Math.max(-12, Math.min(12, pitchSemitones));
+  const processed = await applyProsodyAsync(rawSamples, sampleRate, { tempo, semitones });
+  if (format === 'mp3') {
+    return encodeMp3BlobAsync(processed, sampleRate, mp3Bitrate);
+  }
+  return new Blob([encodePcm16Wav(processed, sampleRate)], { type: 'audio/wav' });
+}
+
 /**
  * Applies legal normalization + pronunciation lexicon (preserving pause tags),
- * synthesizes all speech chunks with universal pitch/speed DSP, splices silence,
- * and exports WAV, MP3, SRT, and WebVTT.
+ * synthesizes speech chunks fast, splices silence, and builds WAV + MP3 + SRT + VTT.
  */
 export async function assembleFinalAudio(
   script: string,
@@ -240,7 +269,8 @@ export async function assembleFinalAudio(
   signal: AbortSignal,
   onProgress?: (progress: PipelineProgress) => void,
   localBackendAvailable = true,
-  lexiconEntries: readonly LexiconEntry[] = []
+  lexiconEntries: readonly LexiconEntry[] = [],
+  bakeProsody = false
 ): Promise<AssembledAudioResult> {
   const normalizedScript = preprocessSpeechText(script, lexiconEntries, settings.legalNormalize);
   const rawSegments = parseScriptSegments(normalizedScript);
@@ -303,7 +333,8 @@ export async function assembleFinalAudio(
           label: modelLabel,
           modelProgressPercent: pct,
         });
-      }
+      },
+      bakeProsody
     );
 
     if (!sampleRateLocked) {
@@ -344,6 +375,8 @@ export async function assembleFinalAudio(
   const vtt = formatVtt(cues);
 
   return {
+    rawSamples: spliced.samples,
+    sampleRate: spliced.sampleRate,
     wavBlob,
     wavUrl,
     mp3Blob,

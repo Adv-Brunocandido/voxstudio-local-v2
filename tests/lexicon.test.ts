@@ -4,11 +4,34 @@ import {
   DEFAULT_LEGAL_LEXICON,
   exportLexiconCsv,
   exportLexiconJson,
+  mergeDefaultLexicon,
   parseImportedLexicon,
   type LexiconEntry,
 } from '../src/core/lexicon';
 
 describe('lexicon pronunciation dictionary', () => {
+  it('provides 200+ curated Brazilian legal, tax, and everyday acronyms', () => {
+    expect(DEFAULT_LEGAL_LEXICON.length).toBeGreaterThanOrEqual(200);
+    const sample = 'Exmo. Des. do TJMG aplicou a LGPD, AgInt e SISBAJUD no CPC/2015.';
+    const out = applyLexicon(sample, DEFAULT_LEGAL_LEXICON);
+    expect(out).toContain('Excelentíssimo');
+    expect(out).toContain('Desembargador');
+    expect(out).toContain('Tribunal de Justiça de Minas Gerais');
+    expect(out).toContain('Lei Geral de Proteção de Dados');
+    expect(out).toContain('Agravo Interno');
+    expect(out).toContain('Sisbajud');
+    expect(out).toContain('Código de Processo Civil de dois mil e quinze');
+  });
+
+  it('non-destructively merges missing default entries while preserving custom user entries', () => {
+    const custom: LexiconEntry[] = [
+      { id: 'leg-stf', term: 'STF', replacement: 'Supremo Customizado', caseSensitive: true, wholeWord: true, enabled: true },
+    ];
+    const merged = mergeDefaultLexicon(custom);
+    expect(merged[0]?.replacement).toBe('Supremo Customizado');
+    expect(merged.length).toBeGreaterThanOrEqual(DEFAULT_LEGAL_LEXICON.length);
+  });
+
   it('replaces whole-word legal acronyms while preserving pause tags', () => {
     const input = 'O STF analisou o CPC [pausa:500ms] e o MPF recorreu no STJ.';
     const out = applyLexicon(input, DEFAULT_LEGAL_LEXICON);

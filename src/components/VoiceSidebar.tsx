@@ -99,19 +99,21 @@ export function VoiceSidebar({
 
   const filteredVoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return voices.filter((v) => {
-      if (localeFilter !== 'all' && v.locale !== localeFilter) return false;
-      if (genderFilter !== 'all' && v.gender !== genderFilter) return false;
-      if (
-        q &&
-        !v.name.toLowerCase().includes(q) &&
-        !v.locale.toLowerCase().includes(q) &&
-        !v.id.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
+    return voices
+      .filter((v) => {
+        if (localeFilter !== 'all' && v.locale !== localeFilter) return false;
+        if (genderFilter !== 'all' && v.gender !== genderFilter) return false;
+        if (
+          q &&
+          !v.name.toLowerCase().includes(q) &&
+          !v.locale.toLowerCase().includes(q) &&
+          !v.id.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => localePriority(a.locale) - localePriority(b.locale));
   }, [voices, localeFilter, genderFilter, searchQuery]);
 
   const tempoMultiplier = (1 + ratePercent / 100).toFixed(2);

@@ -1,12 +1,28 @@
-import { Captions, Check, Copy, Download, Pause, Play, RotateCcw, SkipBack, SkipForward, Square } from 'lucide-react';
+import {
+  Captions,
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Square,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import WaveSurfer from 'wavesurfer.js';
+import { exportWithProsody } from '../core/audioPipeline';
+import { attachRealtimeProsody, ratePercentToPlaybackRate, updateRealtimeProsody } from '../core/realtimeAudio';
 import type { HistoryItem, ThemeMode } from '../core/types';
 
 interface WaveformDeckProps {
   readonly item: HistoryItem | null;
   readonly theme: ThemeMode;
   readonly autoPlay: boolean;
+  readonly ratePercent: number;
+  readonly pitchSemitones: number;
 }
 
 function formatClock(ms: number): string {
@@ -37,20 +53,30 @@ function triggerDownload(blobOrText: Blob | string, filename: string, mimeType: 
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
+export function WaveformDeck({
+  item,
+  theme,
+  autoPlay,
+  ratePercent,
+  pitchSemitones,
+}: WaveformDeckProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
   const autoPlayRef = useRef<boolean>(autoPlay);
   autoPlayRef.current = autoPlay;
+  const rateRef = useRef<number>(ratePercent);
+  rateRef.current = ratePercent;
+  const pitchRef = useRef<number>(pitchSemitones);
+  pitchRef.current = pitchSemitones;
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [currentMs, setCurrentMs] = useState(0);
   const [durationMs, setDurationMs] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState(1);
   const [zoomPx, setZoomPx] = useState(0);
   const [subtitleTab, setSubtitleTab] = useState<'srt' | 'vtt'>('srt');
   const [copied, setCopied] = useState(false);
+  const [exportingFmt, setExportingFmt] = useState<'mp3' | 'wav' | null>(null);
   const [waveError, setWaveError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,7 +116,8 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
     ws.on('ready', (durSec) => {
       setIsReady(true);
       setDurationMs(Math.round(durSec * 1000) || item.durationMs);
-      ws.setPlaybackRate(playbackRate);
+      const media = ws.getMediaElement();
+      attachRealtimeProsody(media, rateRef.current, pitchRef.current);
       if (zoomPx > 0) ws.zoom(zoomPx);
       if (autoPlayRef.current) {
         void ws.play().catch(() => {});
@@ -101,7 +128,11 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
       setCurrentMs(Math.round(sec * 1000));
     });
 
-    ws.on('play', () => setIsPlaying(true));
+    ws.on('play', () => {
+      const media = ws.getMediaElement();
+      attachRealtimeProsody(media, rateRef.current, pitchRef.current);
+      setIsPlaying(true);
+    });
     ws.on('pause', () => setIsPlaying(false));
     ws.on('finish', () => setIsPlaying(false));
     ws.on('error', (err) => {
@@ -127,11 +158,13 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
     });
   }, [theme]);
 
+  // Real-time instantaneous pitch & speed update without restarting audio!
   useEffect(() => {
-    if (wsRef.current && isReady) {
-      wsRef.current.setPlaybackRate(playbackRate);
-    }
-  }, [playbackRate, isReady]);
+    const ws = wsRef.current;
+    if (!ws || !isReady) return;
+    const media = ws.getMediaElement();
+    updateRealtimeProsody(media, ratePercent, pitchSemitones);
+  }, [ratePercent, pitchSemitones, isReady]);
 
   useEffect(() => {
     if (wsRef.current && isReady) {
@@ -169,6 +202,31 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
     window.setTimeout(() => setCopied(false), 1600);
   };
 
+  const handleDownloadAudio = async (fmt: 'mp3' | 'wav'): Promise<void> => {
+    if (!item) return;
+    const ext = fmt;
+    const mime = fmt === 'mp3' ? 'audio/mpeg' : 'audio/wav';
+    if (ratePercent === 0 && pitchSemitones === 0) {
+      triggerDownload(fmt === 'mp3' ? item.mp3Blob : item.wavBlob, `voxstudio-${item.id}.${ext}`, mime);
+      return;
+    }
+
+    setExportingFmt(fmt);
+    try {
+      const processedBlob = await exportWithProsody(
+        item.rawSamples,
+        item.sampleRate,
+        ratePercent,
+        pitchSemitones,
+        fmt,
+        item.mp3Bitrate
+      );
+      triggerDownload(processedBlob, `voxstudio-${item.id}.${ext}`, mime);
+    } finally {
+      setExportingFmt(null);
+    }
+  };
+
   const skipSeconds = (delta: number): void => {
     const ws = wsRef.current;
     if (!ws || !isReady) return;
@@ -176,30 +234,33 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
     ws.setTime(next);
   };
 
+  const liveSpeedDisplay = ratePercentToPlaybackRate(ratePercent).toFixed(2);
+
   return (
     <section className="panel" aria-label="Deck de áudio, forma de onda e legendas">
       <div className="panel-header">
         <h2 className="panel-title">
-          <Captions size={15} aria-hidden="true" />
-          Estúdio de Reprodução &amp; Legendas
+          <Captions size={17} aria-hidden="true" />
+          Reprodução, Download &amp; Legendas
         </h2>
         {item && (
           <div className="chip-row">
             <button
               type="button"
               className="btn-primary"
-              style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-              onClick={() => triggerDownload(item.mp3Blob, `voxstudio-${item.id}.mp3`, 'audio/mpeg')}
+              disabled={exportingFmt !== null}
+              onClick={() => void handleDownloadAudio('mp3')}
             >
-              <Download size={12} aria-hidden="true" />
-              Baixar MP3
+              {exportingFmt === 'mp3' ? <Loader2 size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
+              {exportingFmt === 'mp3' ? 'Processando MP3...' : 'Baixar MP3'}
             </button>
             <button
               type="button"
               className="chip-btn"
-              onClick={() => triggerDownload(item.wavBlob, `voxstudio-${item.id}.wav`, 'audio/wav')}
+              disabled={exportingFmt !== null}
+              onClick={() => void handleDownloadAudio('wav')}
             >
-              <Download size={12} aria-hidden="true" />
+              {exportingFmt === 'wav' ? <Loader2 size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
               Baixar WAV
             </button>
             <button
@@ -208,8 +269,8 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
               disabled={!item.srt}
               onClick={() => triggerDownload(item.srt, `voxstudio-${item.id}.srt`, 'text/plain;charset=utf-8')}
             >
-              <Download size={12} aria-hidden="true" />
-              Baixar SRT
+              <Download size={14} aria-hidden="true" />
+              SRT
             </button>
             <button
               type="button"
@@ -217,8 +278,8 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
               disabled={!item.vtt}
               onClick={() => triggerDownload(item.vtt, `voxstudio-${item.id}.vtt`, 'text/vtt;charset=utf-8')}
             >
-              <Download size={12} aria-hidden="true" />
-              Baixar VTT
+              <Download size={14} aria-hidden="true" />
+              VTT
             </button>
           </div>
         )}
@@ -230,7 +291,7 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
             Nenhum áudio gerado nesta sessão
           </p>
           <p className="muted-note">
-            Escolha uma voz à esquerda, digite seu roteiro com pausas opcionais e clique em <strong>Gerar Áudio</strong>.
+            Escolha uma voz à esquerda e clique em <strong>Gerar Áudio (MP3 / WAV)</strong>. Ao tocar, você pode ajustar Tom e Velocidade ao vivo sem reiniciar!
           </p>
         </div>
       ) : (
@@ -249,12 +310,12 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
             <div className="transport-group">
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-primary btn-hero"
                 disabled={!isReady}
                 onClick={() => void wsRef.current?.playPause()}
                 aria-label={isPlaying ? 'Pausar áudio' : 'Reproduzir áudio'}
               >
-                {isPlaying ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                {isPlaying ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
                 {isPlaying ? 'Pausar' : 'Tocar'}
               </button>
 
@@ -266,7 +327,7 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
                 aria-label="Parar reprodução"
                 title="Parar"
               >
-                <Square size={13} aria-hidden="true" />
+                <Square size={15} aria-hidden="true" />
               </button>
 
               <button
@@ -275,9 +336,8 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
                 disabled={!isReady}
                 onClick={() => skipSeconds(-5)}
                 aria-label="Voltar 5 segundos"
-                title="Voltar 5s"
               >
-                <SkipBack size={13} aria-hidden="true" />
+                <SkipBack size={15} aria-hidden="true" />
                 -5s
               </button>
 
@@ -287,10 +347,9 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
                 disabled={!isReady}
                 onClick={() => skipSeconds(5)}
                 aria-label="Avançar 5 segundos"
-                title="Avançar 5s"
               >
                 +5s
-                <SkipForward size={13} aria-hidden="true" />
+                <SkipForward size={15} aria-hidden="true" />
               </button>
 
               <button
@@ -299,31 +358,21 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
                 disabled={!isReady}
                 onClick={() => wsRef.current?.setTime(0)}
                 aria-label="Reiniciar do início"
-                title="Reiniciar"
               >
-                <RotateCcw size={13} aria-hidden="true" />
+                <RotateCcw size={15} aria-hidden="true" />
               </button>
             </div>
 
             <div className="chip-row">
-              <span className="tabular" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              <span className="tabular" style={{ fontSize: '0.95rem', color: 'var(--text-secondary)' }}>
                 {formatClock(currentMs)} / {formatClock(durationMs)}
               </span>
 
-              <select
-                aria-label="Velocidade de reprodução do player"
-                className="select-input"
-                style={{ width: 'auto', height: 30, fontSize: 12 }}
-                value={playbackRate}
-                onChange={(e) => setPlaybackRate(Number(e.target.value))}
-              >
-                <option value={0.75}>0.75x</option>
-                <option value={1}>1.0x</option>
-                <option value={1.25}>1.25x</option>
-                <option value={1.5}>1.5x</option>
-              </select>
+              <span className="privacy-pill tabular" title="Ajustado ao vivo pelos controles à esquerda">
+                Ao vivo: {liveSpeedDisplay}x · {pitchSemitones > 0 ? `+${pitchSemitones}` : pitchSemitones} st
+              </span>
 
-              <label className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <label className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 Zoom
                 <input
                   type="range"
@@ -333,7 +382,7 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
                   value={zoomPx}
                   onChange={(e) => setZoomPx(Number(e.target.value))}
                   aria-label="Zoom da forma de onda"
-                  style={{ width: 72, accentColor: 'var(--accent)' }}
+                  style={{ width: 84, accentColor: 'var(--accent)' }}
                 />
               </label>
             </div>
@@ -378,11 +427,10 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
               <button
                 type="button"
                 className="icon-btn"
-                style={{ height: 28, fontSize: 11 }}
                 disabled={!subtitleText}
                 onClick={() => void handleCopySubtitles()}
               >
-                {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                 {copied ? 'Copiado' : 'Copiar'}
               </button>
             </div>

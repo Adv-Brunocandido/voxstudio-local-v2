@@ -252,8 +252,8 @@ export async function installPiperVoice(voiceId) {
 
     const modelDest = path.join(dataDir, entry.localFilename);
     const configDest = `${modelDest}.json`;
-    const modelUrl = `${PIPER_HF_BASE}/${entry.modelPath}`;
-    const configUrl = `${modelUrl}.json`;
+    const modelUrl = entry.modelUrl ?? `${PIPER_HF_BASE}/${entry.modelPath}`;
+    const configUrl = entry.configUrl ?? `${modelUrl}.json`;
 
     await Promise.all([
       downloadFile(modelUrl, modelDest, (pct) => {

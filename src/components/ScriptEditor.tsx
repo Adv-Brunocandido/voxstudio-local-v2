@@ -37,7 +37,7 @@ interface ScriptEditorProps {
 }
 
 const SAMPLE_SCRIPT_PT =
-  'Olá! Bem-vindo ao VoxStudio Local dois ponto dois. [pausa:500ms] Conforme o Art. 988 do CPC e súmula vinculante do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano.';
+  'Olá! Bem-vindo ao VoxStudio Local dois ponto três. [pausa:500ms] Conforme o Art. 988 do CPC, a LGPD e o entendimento do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano.';
 
 export function ScriptEditor({
   text,

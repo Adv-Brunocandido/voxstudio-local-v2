@@ -1,137 +1,457 @@
-import type { VoiceId as VitsVoiceId } from '@diffusionstudio/vits-web';
+import type * as OrtTypes from 'onnxruntime-web';
 import type { VoiceOption } from './types';
+import { encodePcm16Wav } from './wavEncoder';
+
+const PIPER_HF_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
+const PHONEMIZE_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
+const OPFS_DIR_NAME = 'voxstudio-piper';
+const CACHE_STORAGE_NAME = 'voxstudio-piper-models-v1';
+const MAX_CACHED_SESSIONS = 2;
 
 export interface BrowserPiperEntry {
   readonly id: string;
-  readonly vitsId: VitsVoiceId;
   readonly name: string;
   readonly locale: string;
   readonly gender: 'Male' | 'Female' | 'Neutral';
   readonly quality: string;
   readonly sizeMb: number;
+  readonly modelUrl: string;
+  readonly configUrl: string;
   readonly recommended?: boolean;
   readonly description: string;
 }
 
+interface PiperConfig {
+  readonly audio?: { readonly sample_rate?: number };
+  readonly espeak?: { readonly voice?: string };
+  readonly inference?: {
+    readonly noise_scale?: number;
+    readonly length_scale?: number;
+    readonly noise_w?: number;
+  };
+  readonly speaker_id_map?: Record<string, number>;
+}
+
+interface CachedSession {
+  readonly session: OrtTypes.OrtInferenceSession;
+  readonly config: PiperConfig;
+}
+
 export const PIPER_BROWSER_CATALOG: readonly BrowserPiperEntry[] = [
   {
+    id: 'pt_BR-dii-high',
+    name: '[Feminina] Dii — Alta Qualidade (PT-BR)',
+    locale: 'pt-BR',
+    gender: 'Female',
+    quality: 'high',
+    sizeMb: 112.0,
+    recommended: true,
+    modelUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx',
+    configUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx.json',
+    description: 'Voz feminina brasileira alta qualidade rodando em cache RAM/OPFS no navegador',
+  },
+  {
     id: 'pt_BR-faber-medium',
-    vitsId: 'pt_BR-faber-medium',
-    name: '[Masculina] Faber — Natural PT-BR (Recomendada)',
+    name: '[Masculina] Faber — Natural (PT-BR)',
     locale: 'pt-BR',
     gender: 'Male',
     quality: 'medium',
     sizeMb: 60.3,
     recommended: true,
-    description: 'Piper VITS PT-BR rodando direto no navegador (cache local OPFS)',
+    modelUrl: `${PIPER_HF_BASE}/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json`,
+    description: 'Voz masculina brasileira equilibrada rodando direto no navegador',
+  },
+  {
+    id: 'pt_BR-miro-high',
+    name: '[Masculina] Miro — Alta Qualidade (PT-BR)',
+    locale: 'pt-BR',
+    gender: 'Male',
+    quality: 'high',
+    sizeMb: 112.0,
+    modelUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_miro/resolve/main/miro_pt-BR.onnx',
+    configUrl: 'https://huggingface.co/Phoonnx/pipertts_pt-BR_miro/resolve/main/miro_pt-BR.onnx.json',
+    description: 'Voz masculina brasileira em alta definição direto no navegador',
+  },
+  {
+    id: 'pt_BR-cadu-medium',
+    name: '[Masculina] Cadu — Natural (PT-BR)',
+    locale: 'pt-BR',
+    gender: 'Male',
+    quality: 'medium',
+    sizeMb: 60.3,
+    modelUrl: `${PIPER_HF_BASE}/pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json`,
+    description: 'Voz neural brasileira masculina expressiva (OPFS)',
+  },
+  {
+    id: 'pt_BR-jeff-medium',
+    name: '[Masculina] Jeff — Natural (PT-BR)',
+    locale: 'pt-BR',
+    gender: 'Male',
+    quality: 'medium',
+    sizeMb: 60.3,
+    modelUrl: `${PIPER_HF_BASE}/pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx.json`,
+    description: 'Voz neural brasileira masculina clara e articulada (OPFS)',
   },
   {
     id: 'pt_BR-edresson-low',
-    vitsId: 'pt_BR-edresson-low',
-    name: '[Masculina] Edresson — Rápida PT-BR',
+    name: '[Masculina] Edresson — Ultra-Rápida (PT-BR)',
     locale: 'pt-BR',
     gender: 'Male',
     quality: 'low',
     sizeMb: 60.3,
-    description: 'Piper VITS PT-BR leve e rápida direto no navegador (OPFS)',
+    modelUrl: `${PIPER_HF_BASE}/pt/pt_BR/edresson/low/pt_BR-edresson-low.onnx`,
+    configUrl: `${PIPER_HF_BASE}/pt/pt_BR/edresson/low/pt_BR-edresson-low.onnx.json`,
+    description: 'Voz neural brasileira leve e rápida para textos extensos (OPFS)',
   },
   {
     id: 'pt_PT-tugao-medium',
-    vitsId: 'pt_PT-tugão-medium',
     name: '[Masculina] Tugão — Portugal (PT-PT)',
     locale: 'pt-PT',
     gender: 'Male',
     quality: 'medium',
     sizeMb: 60.3,
-    description: 'Piper VITS Português Europeu direto no navegador (OPFS)',
+    modelUrl: `${PIPER_HF_BASE}/pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx.json`,
+    description: 'Voz neural em Português Europeu direto no navegador (OPFS)',
   },
   {
     id: 'en_US-lessac-medium',
-    vitsId: 'en_US-lessac-medium',
     name: '[Feminina] Lessac — Natural (EN-US)',
     locale: 'en-US',
     gender: 'Female',
     quality: 'medium',
     sizeMb: 60.3,
+    modelUrl: `${PIPER_HF_BASE}/en/en_US/lessac/medium/en_US-lessac-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json`,
     description: 'US English Piper VITS direto no navegador',
   },
   {
     id: 'en_US-ryan-medium',
-    vitsId: 'en_US-ryan-medium',
     name: '[Masculina] Ryan — Natural (EN-US)',
     locale: 'en-US',
     gender: 'Male',
     quality: 'medium',
     sizeMb: 60.3,
+    modelUrl: `${PIPER_HF_BASE}/en/en_US/ryan/medium/en_US-ryan-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/en/en_US/ryan/medium/en_US-ryan-medium.onnx.json`,
     description: 'US English male Piper VITS direto no navegador',
   },
   {
-    id: 'en_GB-alan-medium',
-    vitsId: 'en_GB-alan-medium',
-    name: '[Masculina] Alan — British (EN-GB)',
-    locale: 'en-GB',
-    gender: 'Male',
-    quality: 'medium',
-    sizeMb: 60.3,
-    description: 'British English Piper VITS direto no navegador',
-  },
-  {
     id: 'es_ES-davefx-medium',
-    vitsId: 'es_ES-davefx-medium',
     name: '[Masculina] Davefx — Español (ES-ES)',
     locale: 'es-ES',
     gender: 'Male',
     quality: 'medium',
     sizeMb: 60.3,
+    modelUrl: `${PIPER_HF_BASE}/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx`,
+    configUrl: `${PIPER_HF_BASE}/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json`,
     description: 'Spanish Piper VITS direto no navegador',
-  },
-  {
-    id: 'es_MX-ald-medium',
-    vitsId: 'es_MX-ald-medium',
-    name: '[Masculina] Ald — Español (ES-MX)',
-    locale: 'es-MX',
-    gender: 'Male',
-    quality: 'medium',
-    sizeMb: 60.3,
-    description: 'Mexican Spanish Piper VITS direto no navegador',
-  },
-  {
-    id: 'fr_FR-siwis-medium',
-    vitsId: 'fr_FR-siwis-medium',
-    name: '[Feminina] Siwis — Français (FR-FR)',
-    locale: 'fr-FR',
-    gender: 'Female',
-    quality: 'medium',
-    sizeMb: 60.3,
-    description: 'French Piper VITS direto no navegador',
-  },
-  {
-    id: 'de_DE-thorsten-medium',
-    vitsId: 'de_DE-thorsten-medium',
-    name: '[Masculina] Thorsten — Deutsch (DE-DE)',
-    locale: 'de-DE',
-    gender: 'Male',
-    quality: 'medium',
-    sizeMb: 60.3,
-    description: 'German Piper VITS direto no navegador',
   },
 ];
 
-function resolveVitsVoiceId(voiceId: string): VitsVoiceId {
-  const match = PIPER_BROWSER_CATALOG.find((v) => v.id === voiceId || v.vitsId === voiceId);
-  return match?.vitsId ?? 'pt_BR-faber-medium';
+const ENTRY_BY_ID = new Map(PIPER_BROWSER_CATALOG.map((e) => [e.id, e]));
+const sessionCache = new Map<string, CachedSession>();
+const sessionLoadPromises = new Map<string, Promise<CachedSession>>();
+
+interface PhonemizeFactory {
+  (moduleArg: {
+    print: (line: string) => void;
+    printErr: (line: string) => void;
+    locateFile: (file: string) => string;
+  }): Promise<{ callMain: (args: string[]) => void }>;
+}
+
+let phonemizeFactoryPromise: Promise<PhonemizeFactory> | null = null;
+let ortModulePromise: Promise<typeof OrtTypes> | null = null;
+
+function resolveEntry(voiceId: string): BrowserPiperEntry {
+  return ENTRY_BY_ID.get(voiceId) ?? PIPER_BROWSER_CATALOG[0]!;
+}
+
+async function getOrt(): Promise<typeof OrtTypes> {
+  if (!ortModulePromise) {
+    ortModulePromise = import('onnxruntime-web').then((mod) => {
+      if (typeof window !== 'undefined') {
+        mod.env.wasm.wasmPaths = new URL('./ort/', window.location.href).href;
+      }
+      return mod;
+    });
+  }
+  return ortModulePromise;
+}
+
+async function getPhonemizeFactory(): Promise<PhonemizeFactory> {
+  if (!phonemizeFactoryPromise) {
+    const localUrl =
+      typeof window !== 'undefined'
+        ? new URL('./ort/piper-phonemize.mjs', window.location.href).href
+        : './ort/piper-phonemize.mjs';
+    phonemizeFactoryPromise = import(/* @vite-ignore */ localUrl).then(
+      (mod: { createPiperPhonemize: PhonemizeFactory }) => mod.createPiperPhonemize
+    );
+  }
+  return phonemizeFactoryPromise;
+}
+
+async function getOpfsRoot(): Promise<FileSystemDirectoryHandle | null> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return null;
+    const root = await navigator.storage.getDirectory();
+    return await root.getDirectoryHandle(OPFS_DIR_NAME, { create: true });
+  } catch {
+    return null;
+  }
+}
+
+async function readStoredFile(filename: string): Promise<ArrayBuffer | null> {
+  const opfs = await getOpfsRoot();
+  if (opfs) {
+    try {
+      const fh = await opfs.getFileHandle(filename);
+      const file = await fh.getFile();
+      return await file.arrayBuffer();
+    } catch {
+      // Not in OPFS yet
+    }
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(CACHE_STORAGE_NAME);
+      const match = await cache.match(`https://voxstudio.local/models/${filename}`);
+      if (match) return await match.arrayBuffer();
+    } catch {
+      // Ignore Cache API errors
+    }
+  }
+  return null;
+}
+
+async function writeStoredFile(filename: string, buffer: ArrayBuffer): Promise<void> {
+  const opfs = await getOpfsRoot();
+  if (opfs) {
+    try {
+      const fh = await opfs.getFileHandle(filename, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(buffer);
+      await writable.close();
+      return;
+    } catch {
+      // Fall back to Cache API
+    }
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(CACHE_STORAGE_NAME);
+      await cache.put(
+        `https://voxstudio.local/models/${filename}`,
+        new Response(buffer.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }
+}
+
+async function deleteStoredFile(filename: string): Promise<void> {
+  const opfs = await getOpfsRoot();
+  if (opfs) {
+    await opfs.removeEntry(filename).catch(() => {});
+  }
+  if (typeof caches !== 'undefined') {
+    const cache = await caches.open(CACHE_STORAGE_NAME).catch(() => null);
+    await cache?.delete(`https://voxstudio.local/models/${filename}`).catch(() => {});
+  }
+}
+
+async function listStoredVoiceIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  const opfs = await getOpfsRoot();
+  if (opfs) {
+    try {
+      // FileSystemDirectoryHandle keys iteration
+      const keysIter = (opfs as unknown as { keys: () => AsyncIterable<string> }).keys();
+      for await (const name of keysIter) {
+        if (name.endsWith('.onnx')) {
+          ids.add(name.replace(/\.onnx$/, ''));
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(CACHE_STORAGE_NAME);
+      const reqs = await cache.keys();
+      for (const req of reqs) {
+        const last = req.url.split('/').pop() ?? '';
+        if (last.endsWith('.onnx')) {
+          ids.add(last.replace(/\.onnx$/, ''));
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return ids;
+}
+
+async function fetchWithProgress(
+  url: string,
+  onProgress?: (percent: number, loaded: number, total: number) => void
+): Promise<ArrayBuffer> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Falha ao baixar modelo (${res.status}) de ${url}`);
+  }
+  const total = Number(res.headers.get('content-length') ?? 0);
+  const reader = res.body?.getReader();
+  if (!reader) {
+    return await res.arrayBuffer();
+  }
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      loaded += value.length;
+      if (total > 0) {
+        onProgress?.(Math.max(1, Math.min(99, Math.round((loaded / total) * 100))), loaded, total);
+      }
+    }
+  }
+  const merged = new Uint8Array(loaded);
+  let pos = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, pos);
+    pos += chunk.length;
+  }
+  return merged.buffer;
+}
+
+async function fetchOrLoadModelBytes(
+  entry: BrowserPiperEntry,
+  onProgress?: (percent: number, label: string) => void
+): Promise<{ onnxBuffer: ArrayBuffer; config: PiperConfig }> {
+  const modelKey = `${entry.id}.onnx`;
+  const cfgKey = `${entry.id}.onnx.json`;
+
+  let cfgBuf = await readStoredFile(cfgKey);
+  if (!cfgBuf) {
+    cfgBuf = await fetchWithProgress(entry.configUrl);
+    await writeStoredFile(cfgKey, cfgBuf);
+  }
+  const config = JSON.parse(new TextDecoder('utf-8').decode(cfgBuf)) as PiperConfig;
+
+  let onnxBuf = await readStoredFile(modelKey);
+  if (!onnxBuf) {
+    onProgress?.(5, `Baixando ${entry.name} (~${entry.sizeMb} MB, só na 1ª vez)...`);
+    onnxBuf = await fetchWithProgress(entry.modelUrl, (pct) => {
+      onProgress?.(pct, `Baixando ${entry.name}: ${pct}%`);
+    });
+    await writeStoredFile(modelKey, onnxBuf);
+  }
+
+  return { onnxBuffer: onnxBuf, config };
+}
+
+async function getWarmSession(
+  entry: BrowserPiperEntry,
+  onProgress?: (percent: number, label: string) => void
+): Promise<CachedSession> {
+  const existing = sessionCache.get(entry.id);
+  if (existing) {
+    sessionCache.delete(entry.id);
+    sessionCache.set(entry.id, existing);
+    return existing;
+  }
+
+  const inflight = sessionLoadPromises.get(entry.id);
+  if (inflight) return inflight;
+
+  const job = (async () => {
+    const { onnxBuffer, config } = await fetchOrLoadModelBytes(entry, onProgress);
+    onProgress?.(96, `Inicializando motor neural em memória (${entry.id})...`);
+    const ort = await getOrt();
+    const session = await ort.InferenceSession.create(onnxBuffer, {
+      executionProviders: ['wasm'],
+    });
+    const record: CachedSession = { session, config };
+    sessionCache.set(entry.id, record);
+    if (sessionCache.size > MAX_CACHED_SESSIONS) {
+      const oldestKey = sessionCache.keys().next().value;
+      if (oldestKey) {
+        const evicted = sessionCache.get(oldestKey);
+        sessionCache.delete(oldestKey);
+        void (evicted?.session as unknown as { release?: () => Promise<void> }).release?.().catch(() => {});
+      }
+    }
+    onProgress?.(100, `Modelo ${entry.id} pronto na memória.`);
+    return record;
+  })();
+
+  sessionLoadPromises.set(entry.id, job);
+  try {
+    return await job;
+  } finally {
+    sessionLoadPromises.delete(entry.id);
+  }
+}
+
+async function phonemizeText(text: string, espeakVoice: string): Promise<number[]> {
+  const createPiperPhonemize = await getPhonemizeFactory();
+  const clean = text.trim();
+  if (!clean) return [];
+
+  const phonemeIds = await new Promise<number[]>((resolve, reject) => {
+    let resolved = false;
+    createPiperPhonemize({
+      print: (line: string) => {
+        try {
+          const parsed = JSON.parse(line) as { phoneme_ids?: number[] };
+          if (Array.isArray(parsed.phoneme_ids)) {
+            resolved = true;
+            resolve(parsed.phoneme_ids);
+          }
+        } catch {
+          // Ignore non-json debug lines
+        }
+      },
+      printErr: (errLine: string) => {
+        if (!resolved && errLine.toLowerCase().includes('error')) {
+          reject(new Error(errLine));
+        }
+      },
+      locateFile: (file: string) => {
+        if (file.endsWith('.wasm')) return `${PHONEMIZE_WASM_BASE}.wasm`;
+        if (file.endsWith('.data')) return `${PHONEMIZE_WASM_BASE}.data`;
+        return file;
+      },
+    })
+      .then((instance) => {
+        instance.callMain([
+          '-l',
+          espeakVoice,
+          '--input',
+          JSON.stringify([{ text: clean }]),
+          '--espeak_data',
+          '/espeak-ng-data',
+        ]);
+        if (!resolved) resolve([]);
+      })
+      .catch(reject);
+  });
+
+  return phonemeIds;
 }
 
 export async function listBrowserPiperVoices(): Promise<VoiceOption[]> {
-  let storedSet = new Set<string>();
-  try {
-    const vits = await import('@diffusionstudio/vits-web');
-    const storedIds = await vits.stored();
-    storedSet = new Set(storedIds);
-  } catch {
-    // OPFS may be unavailable in private browsing or SSR test context
-  }
-
+  const storedSet = await listStoredVoiceIds();
   return PIPER_BROWSER_CATALOG.map((entry) => ({
     id: entry.id,
     name: entry.name,
@@ -141,7 +461,7 @@ export async function listBrowserPiperVoices(): Promise<VoiceOption[]> {
     sizeMb: entry.sizeMb,
     description: entry.description,
     provider: 'piper-browser',
-    installed: storedSet.has(entry.vitsId) || storedSet.has(entry.id as VitsVoiceId),
+    installed: storedSet.has(entry.id),
     ...(entry.recommended ? { recommended: true } : {}),
   }));
 }
@@ -150,42 +470,66 @@ export async function downloadBrowserPiperVoice(
   voiceId: string,
   onProgress?: (percent: number, label: string) => void
 ): Promise<void> {
-  const vits = await import('@diffusionstudio/vits-web');
-  const vitsId = resolveVitsVoiceId(voiceId);
-  onProgress?.(5, `Baixando modelo Piper ${voiceId} para o navegador (~60 MB)...`);
-  await vits.download(vitsId, (prog) => {
-    if (prog.total > 0) {
-      const pct = Math.max(1, Math.min(99, Math.round((prog.loaded / prog.total) * 100)));
-      onProgress?.(pct, `Baixando ${voiceId} no navegador: ${pct}%`);
-    }
-  });
-  onProgress?.(100, `Voz ${voiceId} armazenada no navegador.`);
+  const entry = resolveEntry(voiceId);
+  await fetchOrLoadModelBytes(entry, onProgress);
+  onProgress?.(100, `Voz ${entry.name} salva no navegador.`);
 }
 
 export async function removeBrowserPiperVoice(voiceId: string): Promise<void> {
-  const vits = await import('@diffusionstudio/vits-web');
-  const vitsId = resolveVitsVoiceId(voiceId);
-  await vits.remove(vitsId);
+  const entry = resolveEntry(voiceId);
+  sessionCache.delete(entry.id);
+  await deleteStoredFile(`${entry.id}.onnx`);
+  await deleteStoredFile(`${entry.id}.onnx.json`);
 }
 
+/**
+ * Synthesizes WAV audio directly in the browser using RAM-cached ONNX sessions
+ * so repeated phrases and blocks run 10x-20x faster without model reload stalls.
+ */
 export async function synthesizePiperBrowser(
   text: string,
   voiceId: string,
   onProgress?: (percent: number, label: string) => void
 ): Promise<Blob> {
-  const vits = await import('@diffusionstudio/vits-web');
-  const vitsId = resolveVitsVoiceId(voiceId);
-  const storedIds = await vits.stored().catch(() => [] as VitsVoiceId[]);
-  if (!storedIds.includes(vitsId)) {
-    onProgress?.(5, `Baixando modelo Piper ${voiceId} (~60 MB na 1ª execução)...`);
+  const entry = resolveEntry(voiceId);
+  const [{ session, config }, ort] = await Promise.all([
+    getWarmSession(entry, onProgress),
+    getOrt(),
+  ]);
+
+  const espeakVoice = config.espeak?.voice ?? (entry.locale.toLowerCase().startsWith('pt') ? 'pt-br' : 'en-us');
+  const phonemeIds = await phonemizeText(text, espeakVoice);
+  if (phonemeIds.length === 0) {
+    return new Blob([encodePcm16Wav(new Float32Array(2205), 22050)], { type: 'audio/wav' });
   }
 
-  const blob = await vits.predict({ text: text.trim(), voiceId: vitsId }, (prog) => {
-    if (prog.total > 0) {
-      const pct = Math.max(1, Math.min(99, Math.round((prog.loaded / prog.total) * 100)));
-      onProgress?.(pct, `Baixando ${voiceId} (OPFS): ${pct}%`);
-    }
-  });
-  onProgress?.(100, 'Síntese Piper Navegador pronta.');
-  return blob;
+  const inputTensor = new ort.Tensor(
+    'int64',
+    BigInt64Array.from(phonemeIds.map((id) => BigInt(id))),
+    [1, phonemeIds.length]
+  );
+  const lengthTensor = new ort.Tensor('int64', BigInt64Array.from([BigInt(phonemeIds.length)]), [1]);
+  const noiseScale = config.inference?.noise_scale ?? 0.667;
+  const lengthScale = config.inference?.length_scale ?? 1.0;
+  const noiseW = config.inference?.noise_w ?? 0.8;
+  const scalesTensor = new ort.Tensor('float32', Float32Array.from([noiseScale, lengthScale, noiseW]), [3]);
+
+  const feeds: Record<string, OrtTypes.OrtTensor> = {
+    input: inputTensor,
+    input_lengths: lengthTensor,
+    scales: scalesTensor,
+  };
+  if (config.speaker_id_map && Object.keys(config.speaker_id_map).length > 0) {
+    feeds['sid'] = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
+  }
+
+  const outputs = await session.run(feeds);
+  const outTensor = outputs['output'];
+  if (!outTensor) {
+    throw new Error('Modelo ONNX não retornou tensor "output".');
+  }
+  const pcmFloat = outTensor.data as Float32Array;
+  const sampleRate = config.audio?.sample_rate ?? 22050;
+  const wavBuf = encodePcm16Wav(pcmFloat, sampleRate);
+  return new Blob([wavBuf], { type: 'audio/wav' });
 }

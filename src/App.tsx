@@ -29,6 +29,7 @@ import {
   listBrowserPiperVoices,
   removeBrowserPiperVoice,
 } from './core/piperBrowser';
+import { attachRealtimeProsody, updateRealtimeProsody } from './core/realtimeAudio';
 import { loadSettings, saveSettings } from './core/storage';
 import type {
   AppTab,
@@ -38,6 +39,7 @@ import type {
   OpenAiCompatConfig,
   ProviderId,
   StudioSettings,
+  UiScale,
   VoiceOption,
 } from './core/types';
 
@@ -97,6 +99,13 @@ export function App() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  // Real-time pitch & speed adjustments apply immediately on active preview audio
+  useEffect(() => {
+    if (previewAudioRef.current) {
+      updateRealtimeProsody(previewAudioRef.current, settings.ratePercent, settings.pitchSemitones);
+    }
+  }, [settings.ratePercent, settings.pitchSemitones]);
 
   useEffect(() => {
     saveLexicon(lexicon);
@@ -171,7 +180,7 @@ export function App() {
           provider: 'piper-browser',
           selectedVoiceByProvider: {
             ...prev.selectedVoiceByProvider,
-            'piper-browser': prev.selectedVoiceByProvider['piper-browser'] || 'pt_BR-faber-medium',
+            'piper-browser': prev.selectedVoiceByProvider['piper-browser'] || 'pt_BR-dii-high',
           },
         };
       });
@@ -445,6 +454,7 @@ export function App() {
       previewUrlRef.current = url;
       const audio = new Audio(url);
       previewAudioRef.current = audio;
+      attachRealtimeProsody(audio, settings.ratePercent, settings.pitchSemitones);
       audio.onplay = () => setLiveStatus('playing');
       audio.onpause = () => {
         if (!audio.ended && previewAudioRef.current === audio) {
@@ -549,6 +559,9 @@ export function App() {
         voiceName: selectedVoice?.name ?? (voiceId || settings.provider),
         previewText: cleanPreview,
         durationMs: result.durationMs,
+        sampleRate: result.sampleRate,
+        rawSamples: result.rawSamples,
+        mp3Bitrate: settings.mp3Bitrate,
         wavUrl: result.wavUrl,
         wavBlob: result.wavBlob,
         mp3Url: result.mp3Url,
@@ -611,10 +624,12 @@ export function App() {
         activeTab={activeTab}
         provider={settings.provider}
         theme={settings.theme}
+        uiScale={settings.uiScale}
         sapiAvailable={sapiAvailable}
         localBackendAvailable={localBackendAvailable}
         onTabChange={setActiveTab}
         onProviderChange={handleProviderChange}
+        onUiScaleChange={(uiScale: UiScale) => setSettings((prev) => ({ ...prev, uiScale }))}
         onToggleTheme={() =>
           setSettings((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }))
         }
@@ -775,7 +790,13 @@ export function App() {
               onImportError={(msg) => setErrorBanner(msg)}
             />
 
-            <WaveformDeck item={activeItem} theme={settings.theme} autoPlay={settings.autoPlay} />
+            <WaveformDeck
+              item={activeItem}
+              theme={settings.theme}
+              autoPlay={settings.autoPlay}
+              ratePercent={settings.ratePercent}
+              pitchSemitones={settings.pitchSemitones}
+            />
 
             <HistoryStrip
               items={history}
