@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { ACCEPTED_FILE_EXTENSIONS, extractTextFromFile } from '../core/fileImporter';
+import { ACCEPTED_FILE_EXTENSIONS, extractTextFromFile, stripPageMarkers } from '../core/fileImporter';
 import { countStats } from '../core/pauseParser';
 import { stripMarkdownForTts } from '../core/textCleaner';
 import type { ProviderId } from '../core/types';
@@ -37,7 +37,7 @@ interface ScriptEditorProps {
 }
 
 const SAMPLE_SCRIPT_PT =
-  'Olá! Bem-vindo ao VoxStudio Local dois ponto três. [pausa:500ms] Conforme o Art. 988 do CPC, a LGPD e o entendimento do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano.';
+  'Olá! Bem-vindo ao VoxStudio Local dois ponto quatro. [pausa:500ms] Conforme o Art. 988 do CPC, a LGPD e o entendimento do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano.';
 
 export function ScriptEditor({
   text,
@@ -89,7 +89,7 @@ export function ScriptEditor({
     setImportingFile(true);
     try {
       const result = await extractTextFromFile(file);
-      onChangeText(result.text.slice(0, 250000));
+      onChangeText(stripPageMarkers(result.text).slice(0, 250000));
     } catch (err) {
       onImportError(err instanceof Error ? err.message : `Falha ao ler ${file.name}.`);
     } finally {
@@ -228,7 +228,7 @@ export function ScriptEditor({
         <div className="hero-actions">
           <button
             type="button"
-            className="btn-secondary btn-hero"
+            className="btn-primary btn-hero"
             onClick={onTogglePlayPausePreview}
             disabled={!canGenerate || isGenerating}
             title="Ouvir imediatamente com a voz selecionada (com Pausar e Retomar)"
@@ -272,7 +272,7 @@ export function ScriptEditor({
           ) : (
             <button
               type="button"
-              className="btn-primary btn-hero"
+              className="btn-indigo btn-hero"
               onClick={onGenerate}
               disabled={!canGenerate || provider === 'webspeech'}
               title={

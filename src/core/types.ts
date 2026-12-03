@@ -106,12 +106,13 @@ export interface HistoryItem {
   readonly previewText: string;
   readonly durationMs: number;
   readonly sampleRate: number;
-  readonly rawSamples: Float32Array;
+  readonly rawSamples: Float32Array | null;
   readonly mp3Bitrate: Mp3Bitrate;
-  readonly wavUrl: string;
-  readonly wavBlob: Blob;
+  readonly wavUrl: string | null;
+  readonly wavBlob: Blob | null;
   readonly mp3Url: string;
   readonly mp3Blob: Blob;
+  readonly prosodyBaked?: boolean;
   readonly srt: string;
   readonly vtt: string;
   readonly cues: readonly SubtitleCue[];

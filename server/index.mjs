@@ -1,15 +1,20 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
+  ensurePiperBinary,
   getInstallProgress,
+  getPiperDataDir,
   installPiperVoice,
   listPiperVoices,
   parseWavDurationMs,
   removePiperVoice,
+  sanitizeCustomVoiceId,
+  saveCustomVoiceMetadata,
   synthesizePiper,
 } from './piper-engine.mjs';
 
@@ -365,6 +370,98 @@ async function handleOpenAiCompatSynthesize(body) {
   };
 }
 
+async function handleUploadCustomVoiceFile(req) {
+  const voiceId = sanitizeCustomVoiceId(req.headers['x-voice-id']);
+  const fileKind = String(req.headers['x-file-kind'] ?? '').trim().toLowerCase();
+  if (!voiceId || (fileKind !== 'onnx' && fileKind !== 'json')) {
+    throw Object.assign(new Error('Cabeçalhos x-voice-id e x-file-kind (onnx|json) são obrigatórios.'), {
+      statusCode: 400,
+    });
+  }
+
+  const maxBytes = fileKind === 'onnx' ? 200 * 1024 * 1024 : 2 * 1024 * 1024;
+  const dataDir = getPiperDataDir();
+  await fs.mkdir(dataDir, { recursive: true });
+  const finalName = fileKind === 'onnx' ? `${voiceId}.onnx` : `${voiceId}.onnx.json`;
+  const destPath = path.join(dataDir, finalName);
+  const partPath = `${destPath}.part-${Date.now()}`;
+
+  let totalBytes = 0;
+  await new Promise((resolve, reject) => {
+    const out = fsSync.createWriteStream(partPath);
+    let aborted = false;
+
+    const fail = (err) => {
+      if (aborted) return;
+      aborted = true;
+      req.destroy();
+      out.destroy();
+      reject(err);
+    };
+
+    req.on('data', (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        fail(
+          Object.assign(new Error(`Arquivo excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`), {
+            statusCode: 413,
+          })
+        );
+      }
+    });
+    req.on('error', fail);
+    out.on('error', fail);
+    out.on('finish', resolve);
+    req.pipe(out);
+  }).catch(async (err) => {
+    await fs.rm(partPath, { force: true }).catch(() => {});
+    throw err;
+  });
+
+  if (fileKind === 'json') {
+    try {
+      const rawJson = await fs.readFile(partPath, 'utf8');
+      const parsed = JSON.parse(rawJson);
+      if (!parsed || typeof parsed !== 'object' || (!parsed.audio && !parsed.phoneme_id_map)) {
+        throw new Error('Configuração .onnx.json inválida para modelo Piper.');
+      }
+    } catch (err) {
+      await fs.rm(partPath, { force: true }).catch(() => {});
+      throw Object.assign(new Error(err instanceof Error ? err.message : 'Arquivo .onnx.json inválido.'), {
+        statusCode: 400,
+      });
+    }
+  } else if (totalBytes < 1024) {
+    await fs.rm(partPath, { force: true }).catch(() => {});
+    throw Object.assign(new Error('Arquivo .onnx vazio ou corrompido.'), { statusCode: 400 });
+  }
+
+  await fs.rename(partPath, destPath);
+
+  if (fileKind === 'onnx') {
+    await ensurePiperBinary().catch(() => {});
+    const rawNameHeader = String(req.headers['x-voice-name'] ?? voiceId);
+    let decodedName = rawNameHeader;
+    try {
+      decodedName = decodeURIComponent(rawNameHeader);
+    } catch {
+      decodedName = rawNameHeader;
+    }
+    const voiceName = decodedName.trim().slice(0, 80);
+    const voiceLocale = String(req.headers['x-voice-locale'] ?? 'pt-BR').trim().slice(0, 20);
+    const voiceGender = String(req.headers['x-voice-gender'] ?? 'Neutral').trim();
+    await saveCustomVoiceMetadata({
+      id: voiceId,
+      name: voiceName || voiceId,
+      locale: voiceLocale || 'pt-BR',
+      gender: voiceGender,
+    });
+  }
+
+  const piperState = await listPiperVoices();
+  return { ok: true, voiceId, fileKind, ...piperState };
+}
+
 async function serveStatic(reqPath, res) {
   const cleanPath = reqPath === '/' ? '/index.html' : reqPath;
   const resolved = path.resolve(DIST_DIR, `.${cleanPath}`);
@@ -411,7 +508,7 @@ const server = http.createServer(async (req, res) => {
       const installedCount = piperState.voices.filter((v) => v.installed).length;
       sendJson(res, 200, {
         ok: true,
-        version: '2.3.0',
+        version: '2.4.0',
         engine: 'voxstudio-local-v2',
         platform: process.platform,
         sapiAvailable: process.platform === 'win32',
@@ -443,6 +540,12 @@ const server = http.createServer(async (req, res) => {
       const installedVoice = await installPiperVoice(voiceId);
       const piperState = await listPiperVoices();
       sendJson(res, 200, { ok: true, voice: installedVoice, ...piperState });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/piper/upload-custom') {
+      const result = await handleUploadCustomVoiceFile(req);
+      sendJson(res, 200, result);
       return;
     }
 
@@ -535,5 +638,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[VoxStudio Local v2.3] API listening on http://${HOST}:${PORT}${SERVE_DIST ? ' (serving dist/)' : ''}`);
+  console.log(`[VoxStudio Local v2.4] API listening on http://${HOST}:${PORT}${SERVE_DIST ? ' (serving dist/)' : ''}`);
 });

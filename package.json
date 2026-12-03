@@ -1,9 +1,9 @@
 {
   "name": "voxstudio-local-v2",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
-  "description": "VoxStudio Local 2.1 — Estúdio e Leitor Neural TTS com vozes PT-BR/PT-PT (Piper ONNX offline/navegador + Kokoro + SAPI + Azure BYOK), Dicionário Jurídico, Tom/Velocidade universais e MP3.",
+  "description": "VoxStudio Local 2.4 — Estúdio e Leitor Neural TTS multiarquivo (celular/PC) com lembrete por página/capítulo, upload de pacotes de voz ONNX e MP3 streaming.",
   "scripts": {
     "dev:server": "node server/index.mjs",
     "dev:client": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5178",

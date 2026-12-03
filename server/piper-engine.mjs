@@ -274,6 +274,59 @@ export async function installPiperVoice(voiceId) {
   }
 }
 
+export function sanitizeCustomVoiceId(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/\.onnx(\.json)?$/i, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80);
+  if (cleaned.length < 2) {
+    return null;
+  }
+  return cleaned;
+}
+
+const CUSTOM_VOICES_META_FILE = 'custom-voices.json';
+
+export async function loadCustomVoicesMetadata() {
+  const metaPath = path.join(getPiperDataDir(), CUSTOM_VOICES_META_FILE);
+  try {
+    const raw = await fs.readFile(metaPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveCustomVoiceMetadata(entry) {
+  const dataDir = getPiperDataDir();
+  await fs.mkdir(dataDir, { recursive: true });
+  const current = await loadCustomVoicesMetadata();
+  current[entry.id] = {
+    name: String(entry.name || entry.id),
+    locale: String(entry.locale || 'pt-BR'),
+    gender: entry.gender === 'Male' || entry.gender === 'Female' ? entry.gender : 'Neutral',
+    addedAt: new Date().toISOString(),
+  };
+  await fs.writeFile(path.join(dataDir, CUSTOM_VOICES_META_FILE), JSON.stringify(current, null, 2), 'utf8');
+}
+
+export async function removeCustomVoiceMetadata(voiceId) {
+  const dataDir = getPiperDataDir();
+  const metaPath = path.join(dataDir, CUSTOM_VOICES_META_FILE);
+  try {
+    const current = await loadCustomVoicesMetadata();
+    if (Object.prototype.hasOwnProperty.call(current, voiceId)) {
+      delete current[voiceId];
+      await fs.writeFile(metaPath, JSON.stringify(current, null, 2), 'utf8');
+    }
+  } catch {
+    // Ignore cleanup error
+  }
+}
+
 export async function removePiperVoice(voiceId) {
   const cleanId = path.basename(String(voiceId || '').trim()).replace(/\.onnx$/i, '');
   if (!cleanId) {
@@ -293,12 +346,16 @@ export async function removePiperVoice(voiceId) {
       removed = true;
     }
   }
+  await removeCustomVoiceMetadata(cleanId);
   return { removed, voiceId: cleanId };
 }
 
 export async function listPiperVoices(options = {}) {
   const dataDir = getPiperDataDir();
-  const catalog = await getFullPiperCatalog(dataDir, Boolean(options.refresh));
+  const [catalog, customMeta] = await Promise.all([
+    getFullPiperCatalog(dataDir, Boolean(options.refresh)),
+    loadCustomVoicesMetadata(),
+  ]);
   const catalogFilenames = new Set();
   let installedDiskMb = 0;
 
@@ -340,17 +397,20 @@ export async function listPiperVoices(options = {}) {
         const sizeMb = Math.round((fsSync.statSync(modelPath).size / (1024 * 1024)) * 10) / 10;
         installedDiskMb += sizeMb;
         const id = item.name.replace(/\.onnx$/i, '');
+        const meta = customMeta[id];
+        const locale = meta?.locale || (id.startsWith('pt_BR') ? 'pt-BR' : id.startsWith('pt_PT') ? 'pt-PT' : 'und');
+        const gender = meta?.gender || 'Neutral';
         result.push({
           id,
-          name: `${id} (Local Custom)`,
-          locale: id.startsWith('pt_BR') ? 'pt-BR' : id.startsWith('pt_PT') ? 'pt-PT' : 'und',
+          name: meta?.name ? `${meta.name} (Personalizada)` : `${id} (Local Custom)`,
+          locale,
           languageName: 'Personalizado',
-          gender: 'Neutral',
+          gender,
           quality: 'custom',
           recommended: false,
           sizeMb,
           numSpeakers: 1,
-          description: 'Modelo ONNX Piper personalizado no diretório local',
+          description: 'Pacote ONNX Piper personalizado enviado pelo usuário',
           provider: 'piper',
           installed: true,
         });

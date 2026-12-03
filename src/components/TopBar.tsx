@@ -69,7 +69,7 @@ export function TopBar({
           </div>
           <div>
             <h1 className="brand-title">
-              VoxStudio Local <span className="version-pill">v2.3</span>
+              VoxStudio Local <span className="version-pill">v2.4</span>
             </h1>
             <p className="brand-subtitle">
               {localBackendAvailable ? 'Local Rápido · 7 Vozes PT · MP3/WAV' : 'Web Neural · 7 Vozes PT · MP3/WAV'}

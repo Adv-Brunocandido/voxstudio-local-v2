@@ -1,6 +1,6 @@
-# VoxStudio Local v2.3
+# VoxStudio Local v2.4
 
-Estúdio neural e **Leitor Contínuo** com acessibilidade visual (`A` / `A+` / `A++`), ajuste de **Tom e Velocidade ao vivo sem reiniciar**, **7 vozes neurais gratuitas em Português** (incluindo voz **feminina PT-BR Dii High**), **Dicionário Jurídico com 220+ siglas** e **exportação MP3/WAV/SRT**.
+Estúdio neural e **Leitor Player Multiarquivo** para celular e computador com alto contraste no tema claro/escuro, ajuste de **Tom e Velocidade ao vivo sem reiniciar**, **lembrete de retomada por página e capítulo**, **upload de pacotes de voz personalizados (.onnx + .onnx.json)**, **streaming de MP3 para áudios longos**, **7 vozes neurais gratuitas em Português** e **Dicionário Jurídico com 220+ siglas**.
 
 ---
 
@@ -8,7 +8,8 @@ Estúdio neural e **Leitor Contínuo** com acessibilidade visual (`A` / `A+` / `
 
 | Versão | Modo | Destaques | Link |
 | :--- | :--- | :--- | :--- |
-| **v2.3.0 (Atual)** | Web Online + Instalador Local | Fontes ampliadas + controle **`A / A+ / A++`**, botões grandes (`56px`), **Tom e Velocidade em tempo real sem reiniciar** (Web Audio), voz feminina PT-BR **Dii High** + **Miro High** (**7 vozes PT**), Dicionário com **220+ siglas** e Piper Navegador em RAM (10x mais rápido) | [Abrir Web](https://adv-brunocandido.github.io/voxstudio-local-v2/) · [Release v2.3.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.3.0) |
+| **v2.4.0 (Atual)** | Web/Mobile PWA + Local | Contraste otimizado no tema claro, visual glassmorphism refinado, **Player Móvel Multiarquivo** com detecção automática de **Página/Capítulo**, **Janela de Lembrete "Onde você parou"**, upload posterior de pacotes **`.onnx + .onnx.json`**, e **MP3 streaming incremental** sem travamentos em arquivos grandes | [Abrir Web](https://adv-brunocandido.github.io/voxstudio-local-v2/) · [Release v2.4.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.4.0) |
+| **v2.3.0** | Web + Local | Acessibilidade (`A / A+ / A++`), Tom e Velocidade ao vivo sem reiniciar, Dii High PT-BR, 7 vozes PT | [Release v2.3.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.3.0) |
 | **v2.2.0** | Web + Local | Web Worker DSP/MP3, daemon Piper Python em RAM, Pausar/Parar e importação PDF/DOCX/RTF | [Release v2.2.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.2.0) |
 | **v2.1.0** | Web + Local | Exportação MP3, Dicionário Jurídico e Leitor contínuo com retomada | [Tag v2.1.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.1.0) |
 | **v2.0.0** | Web + Local | Primeiras 5 vozes Piper PT + Kokoro WebGPU | [Tag v2.0.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.0.0) |
@@ -18,7 +19,7 @@ Estúdio neural e **Leitor Contínuo** com acessibilidade visual (`A` / `A+` / `
 
 ## Instalação Local no Computador (Windows — Offline Completo com 7 Vozes PT)
 
-1. Baixe e extraia **`VoxStudio-Local-v2.3.0-Windows.zip`** na aba **Releases** do GitHub ou Google Drive.
+1. Baixe e extraia **`VoxStudio-Local-v2.4.0-Windows.zip`** na aba **Releases** do GitHub ou Google Drive.
 2. Execute **`Instalar_VoxStudio_Local.cmd`** com duplo clique.
    - Compila o app, instala o motor Piper e baixa **permanentemente** no computador as **7 vozes neurais portuguesas gratuitas**:
      - **`[Feminina] Dii — Natural Alta Qualidade (PT-BR)`**

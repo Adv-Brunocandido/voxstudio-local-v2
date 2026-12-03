@@ -228,6 +228,7 @@ export function preprocessSpeechText(
   entries: readonly LexiconEntry[],
   legalNormalize: boolean
 ): string {
-  const afterLegal = legalNormalize ? normalizeLegalText(text) : text;
+  const withoutPageMarkers = text.replace(/\[\[PAGE:\d+\]\]\s*/g, '');
+  const afterLegal = legalNormalize ? normalizeLegalText(withoutPageMarkers) : withoutPageMarkers;
   return applyLexicon(afterLegal, entries);
 }

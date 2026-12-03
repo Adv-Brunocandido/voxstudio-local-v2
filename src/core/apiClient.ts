@@ -107,6 +107,49 @@ export function removePiperVoice(voiceId: string): Promise<PiperVoicesResponse> 
   });
 }
 
+export async function uploadCustomLocalPiperVoice(params: {
+  readonly name: string;
+  readonly locale: string;
+  readonly gender: 'Male' | 'Female' | 'Neutral';
+  readonly onnxFile: File;
+  readonly jsonFile: File;
+}): Promise<PiperVoicesResponse & { readonly voiceId: string }> {
+  const rawBase = params.onnxFile.name.replace(/\.onnx$/i, '').trim() || params.name;
+  const cleanId =
+    rawBase
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64) || `custom_${Date.now().toString(36)}`;
+
+  const jsonRes = await requestJson<PiperVoicesResponse>('/api/piper/upload-custom', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-voice-id': cleanId,
+      'x-file-kind': 'json',
+    },
+    body: await params.jsonFile.arrayBuffer(),
+  });
+  void jsonRes;
+
+  const finalRes = await requestJson<PiperVoicesResponse & { readonly voiceId: string }>(
+    '/api/piper/upload-custom',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-voice-id': cleanId,
+        'x-file-kind': 'onnx',
+        'x-voice-name': encodeURIComponent(params.name.trim() || cleanId),
+        'x-voice-locale': params.locale || 'pt-BR',
+        'x-voice-gender': params.gender,
+      },
+      body: await params.onnxFile.arrayBuffer(),
+    }
+  );
+  return finalRes;
+}
+
 export function synthesizePiper(
   payload: { text: string; voice: string; ratePercent: number },
   signal?: AbortSignal

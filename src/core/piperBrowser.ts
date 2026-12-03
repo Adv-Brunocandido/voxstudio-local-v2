@@ -6,6 +6,7 @@ const PIPER_HF_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main'
 const PHONEMIZE_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
 const OPFS_DIR_NAME = 'voxstudio-piper';
 const CACHE_STORAGE_NAME = 'voxstudio-piper-models-v1';
+const CUSTOM_VOICES_LS_KEY = 'voxstudio.customBrowserVoices.v1';
 const MAX_CACHED_SESSIONS = 2;
 
 export interface BrowserPiperEntry {
@@ -152,7 +153,6 @@ export const PIPER_BROWSER_CATALOG: readonly BrowserPiperEntry[] = [
   },
 ];
 
-const ENTRY_BY_ID = new Map(PIPER_BROWSER_CATALOG.map((e) => [e.id, e]));
 const sessionCache = new Map<string, CachedSession>();
 const sessionLoadPromises = new Map<string, Promise<CachedSession>>();
 
@@ -167,8 +167,42 @@ interface PhonemizeFactory {
 let phonemizeFactoryPromise: Promise<PhonemizeFactory> | null = null;
 let ortModulePromise: Promise<typeof OrtTypes> | null = null;
 
+function loadCustomBrowserEntries(): BrowserPiperEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_VOICES_LS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is BrowserPiperEntry =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as BrowserPiperEntry).id === 'string' &&
+        typeof (item as BrowserPiperEntry).name === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomBrowserEntries(entries: readonly BrowserPiperEntry[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CUSTOM_VOICES_LS_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function getAllBrowserEntries(): BrowserPiperEntry[] {
+  const custom = loadCustomBrowserEntries();
+  const builtinIds = new Set(PIPER_BROWSER_CATALOG.map((e) => e.id));
+  return [...PIPER_BROWSER_CATALOG, ...custom.filter((c) => !builtinIds.has(c.id))];
+}
+
 function resolveEntry(voiceId: string): BrowserPiperEntry {
-  return ENTRY_BY_ID.get(voiceId) ?? PIPER_BROWSER_CATALOG[0]!;
+  return getAllBrowserEntries().find((e) => e.id === voiceId) ?? PIPER_BROWSER_CATALOG[0]!;
 }
 
 async function getOrt(): Promise<typeof OrtTypes> {
@@ -452,7 +486,7 @@ async function phonemizeText(text: string, espeakVoice: string): Promise<number[
 
 export async function listBrowserPiperVoices(): Promise<VoiceOption[]> {
   const storedSet = await listStoredVoiceIds();
-  return PIPER_BROWSER_CATALOG.map((entry) => ({
+  return getAllBrowserEntries().map((entry) => ({
     id: entry.id,
     name: entry.name,
     locale: entry.locale,
@@ -466,11 +500,83 @@ export async function listBrowserPiperVoices(): Promise<VoiceOption[]> {
   }));
 }
 
+/**
+ * Imports a user-supplied Piper `.onnx` + `.onnx.json` voice pack directly into
+ * the browser's persistent OPFS / Cache Storage so it works offline on mobile & web.
+ */
+export async function importCustomBrowserPiperVoice(params: {
+  readonly name: string;
+  readonly locale: string;
+  readonly gender: 'Male' | 'Female' | 'Neutral';
+  readonly onnxFile: File;
+  readonly jsonFile: File;
+}): Promise<VoiceOption> {
+  const rawBase = params.onnxFile.name.replace(/\.onnx$/i, '').trim() || params.name;
+  const cleanId =
+    rawBase
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64) || `custom_${Date.now().toString(36)}`;
+
+  const jsonText = await params.jsonFile.text();
+  let parsedCfg: Record<string, unknown>;
+  try {
+    parsedCfg = JSON.parse(jsonText) as Record<string, unknown>;
+  } catch {
+    throw new Error('O arquivo .onnx.json não é um JSON válido de configuração Piper.');
+  }
+  if (!parsedCfg || (!parsedCfg['audio'] && !parsedCfg['phoneme_id_map'])) {
+    throw new Error('Configuração .onnx.json inválida: campos audio/phoneme_id_map ausentes.');
+  }
+
+  const [onnxBuf, jsonBuf] = await Promise.all([
+    params.onnxFile.arrayBuffer(),
+    params.jsonFile.arrayBuffer(),
+  ]);
+  if (onnxBuf.byteLength < 1024) {
+    throw new Error('Arquivo .onnx vazio ou corrompido.');
+  }
+
+  await writeStoredFile(`${cleanId}.onnx.json`, jsonBuf);
+  await writeStoredFile(`${cleanId}.onnx`, onnxBuf);
+
+  const sizeMb = Math.round((onnxBuf.byteLength / (1024 * 1024)) * 10) / 10;
+  const entry: BrowserPiperEntry = {
+    id: cleanId,
+    name: `${params.name.trim() || cleanId} (Personalizada)`,
+    locale: params.locale || 'pt-BR',
+    gender: params.gender,
+    quality: 'custom',
+    sizeMb,
+    modelUrl: '',
+    configUrl: '',
+    description: 'Pacote ONNX Piper personalizado salvo no navegador (OPFS)',
+  };
+
+  const existing = loadCustomBrowserEntries().filter((e) => e.id !== cleanId);
+  existing.push(entry);
+  saveCustomBrowserEntries(existing);
+  sessionCache.delete(cleanId);
+
+  return {
+    id: entry.id,
+    name: entry.name,
+    locale: entry.locale,
+    gender: entry.gender,
+    quality: entry.quality,
+    sizeMb: entry.sizeMb,
+    description: entry.description,
+    provider: 'piper-browser',
+    installed: true,
+  };
+}
+
 export async function downloadBrowserPiperVoice(
   voiceId: string,
   onProgress?: (percent: number, label: string) => void
 ): Promise<void> {
   const entry = resolveEntry(voiceId);
+  if (!entry.modelUrl) return;
   await fetchOrLoadModelBytes(entry, onProgress);
   onProgress?.(100, `Voz ${entry.name} salva no navegador.`);
 }
@@ -480,6 +586,8 @@ export async function removeBrowserPiperVoice(voiceId: string): Promise<void> {
   sessionCache.delete(entry.id);
   await deleteStoredFile(`${entry.id}.onnx`);
   await deleteStoredFile(`${entry.id}.onnx.json`);
+  const custom = loadCustomBrowserEntries().filter((e) => e.id !== voiceId);
+  saveCustomBrowserEntries(custom);
 }
 
 /**

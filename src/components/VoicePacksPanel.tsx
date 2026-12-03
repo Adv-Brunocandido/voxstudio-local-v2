@@ -7,9 +7,18 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  UploadCloud,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ProviderId, VoiceOption } from '../core/types';
+
+export interface CustomVoiceUploadInput {
+  readonly name: string;
+  readonly locale: string;
+  readonly gender: 'Male' | 'Female' | 'Neutral';
+  readonly onnxFile: File;
+  readonly jsonFile: File;
+}
 
 interface VoicePacksPanelProps {
   readonly localBackendAvailable: boolean;
@@ -25,6 +34,7 @@ interface VoicePacksPanelProps {
   readonly onRefreshCatalog: () => Promise<void>;
   readonly onInstallBrowserVoice: (voiceId: string) => Promise<void>;
   readonly onRemoveBrowserVoice: (voiceId: string) => Promise<void>;
+  readonly onUploadCustomVoice: (input: CustomVoiceUploadInput) => Promise<void>;
   readonly onSelectAndUseVoice: (provider: ProviderId, voiceId: string) => void;
 }
 
@@ -42,12 +52,23 @@ export function VoicePacksPanel({
   onRefreshCatalog,
   onInstallBrowserVoice,
   onRemoveBrowserVoice,
+  onUploadCustomVoice,
   onSelectAndUseVoice,
 }: VoicePacksPanelProps) {
   const [localeFilter, setLocaleFilter] = useState<string>('all');
   const [qualityFilter, setQualityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'installed' | 'available'>('all');
   const [search, setSearch] = useState('');
+
+  const [customName, setCustomName] = useState('');
+  const [customLocale, setCustomLocale] = useState('pt-BR');
+  const [customGender, setCustomGender] = useState<'Male' | 'Female' | 'Neutral'>('Female');
+  const [customOnnxFile, setCustomOnnxFile] = useState<File | null>(null);
+  const [customJsonFile, setCustomJsonFile] = useState<File | null>(null);
+  const [uploadingCustom, setUploadingCustom] = useState(false);
+  const [customFeedback, setCustomFeedback] = useState<{ readonly type: 'ok' | 'err'; readonly msg: string } | null>(null);
+  const onnxInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeSourceVoices = localBackendAvailable ? piperVoices : browserPiperVoices;
   const targetProvider: ProviderId = localBackendAvailable ? 'piper' : 'piper-browser';
@@ -101,6 +122,44 @@ export function VoicePacksPanel({
     () => piperVoices.filter((v) => v.locale.toLowerCase().startsWith('pt') && !v.installed).length,
     [piperVoices]
   );
+
+  const handleSubmitCustomVoice = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!customOnnxFile || !customJsonFile) {
+      setCustomFeedback({
+        type: 'err',
+        msg: 'Selecione ambos os arquivos do pacote: modelo (.onnx) e configuração (.onnx.json).',
+      });
+      return;
+    }
+    setUploadingCustom(true);
+    setCustomFeedback(null);
+    try {
+      await onUploadCustomVoice({
+        name: customName.trim() || customOnnxFile.name.replace(/\.onnx$/i, ''),
+        locale: customLocale,
+        gender: customGender,
+        onnxFile: customOnnxFile,
+        jsonFile: customJsonFile,
+      });
+      setCustomFeedback({
+        type: 'ok',
+        msg: `Pacote "${customName.trim() || customOnnxFile.name}" instalado! Ele já aparece no Estúdio e no Leitor.`,
+      });
+      setCustomName('');
+      setCustomOnnxFile(null);
+      setCustomJsonFile(null);
+      if (onnxInputRef.current) onnxInputRef.current.value = '';
+      if (jsonInputRef.current) jsonInputRef.current.value = '';
+    } catch (err) {
+      setCustomFeedback({
+        type: 'err',
+        msg: err instanceof Error ? err.message : 'Falha ao importar pacote de voz personalizado.',
+      });
+    } finally {
+      setUploadingCustom(false);
+    }
+  };
 
   return (
     <div className="subview-stack">
@@ -238,6 +297,123 @@ export function VoicePacksPanel({
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h3 className="panel-title">
+              <UploadCloud size={16} aria-hidden="true" />
+              Importar Pacote de Voz Personalizado (.onnx + .onnx.json)
+            </h3>
+            <p className="muted-note" style={{ marginTop: 4 }}>
+              Adicione pacotes de voz Piper gratuitos feitos pela comunidade ou modelos próprios diretamente{' '}
+              {localBackendAvailable ? 'para a pasta local do computador' : 'no cache offline deste navegador/celular'}.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmitCustomVoice(e)} className="subview-stack">
+          <div className="custom-upload-grid">
+            <div className="field-group">
+              <label className="field-label" htmlFor="custom-voice-name">
+                Nome da voz
+              </label>
+              <input
+                id="custom-voice-name"
+                type="text"
+                className="text-input"
+                placeholder="Ex.: Clara PT-BR / Juiz Locução"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="custom-voice-locale">
+                Idioma
+              </label>
+              <select
+                id="custom-voice-locale"
+                className="select-input"
+                value={customLocale}
+                onChange={(e) => setCustomLocale(e.target.value)}
+              >
+                <option value="pt-BR">Português Brasil (pt-BR)</option>
+                <option value="pt-PT">Português Portugal (pt-PT)</option>
+                <option value="en-US">Inglês (en-US)</option>
+                <option value="es-ES">Espanhol (es-ES)</option>
+              </select>
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="custom-voice-gender">
+                Gênero
+              </label>
+              <select
+                id="custom-voice-gender"
+                className="select-input"
+                value={customGender}
+                onChange={(e) => setCustomGender(e.target.value as 'Male' | 'Female' | 'Neutral')}
+              >
+                <option value="Female">Feminino</option>
+                <option value="Male">Masculino</option>
+                <option value="Neutral">Neutro</option>
+              </select>
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="custom-onnx-input">
+                Arquivo do modelo (.onnx)
+              </label>
+              <input
+                id="custom-onnx-input"
+                ref={onnxInputRef}
+                type="file"
+                accept=".onnx"
+                className="text-input"
+                style={{ paddingTop: 8 }}
+                onChange={(e) => setCustomOnnxFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="custom-json-input">
+                Configuração (.onnx.json)
+              </label>
+              <input
+                id="custom-json-input"
+                ref={jsonInputRef}
+                type="file"
+                accept=".json,.onnx.json"
+                className="text-input"
+                style={{ paddingTop: 8 }}
+                onChange={(e) => setCustomJsonFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+          </div>
+
+          <div className="action-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            {customFeedback ? (
+              <div className={`status-banner ${customFeedback.type === 'ok' ? 'is-info' : 'is-error'}`}>
+                {customFeedback.msg}
+              </div>
+            ) : (
+              <span className="muted-note">
+                Ambos os arquivos (.onnx e .onnx.json) devem pertencer ao mesmo modelo Piper.
+              </span>
+            )}
+
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={uploadingCustom || !customOnnxFile || !customJsonFile}
+            >
+              {uploadingCustom ? <Loader2 size={15} aria-hidden="true" /> : <UploadCloud size={15} aria-hidden="true" />}
+              {uploadingCustom ? 'Importando pacote...' : 'Importar Pacote de Voz'}
+            </button>
+          </div>
+        </form>
       </section>
 
       <section className="panel">

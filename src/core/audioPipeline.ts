@@ -5,7 +5,8 @@ import {
   synthesizePiper,
   synthesizeSapi,
 } from './apiClient';
-import { applyProsodyAsync, encodeMp3BlobAsync } from './dspWorkerClient';
+import { applyProsodyAsync, createWorkerMp3Stream, encodeMp3BlobAsync, type WorkerMp3Stream } from './dspWorkerClient';
+import { stripPageMarkers } from './fileImporter';
 import { synthesizeKokoroBrowser } from './kokoroBrowser';
 import { preprocessSpeechText } from './legalNormalizer';
 import type { LexiconEntry } from './lexicon';
@@ -15,12 +16,16 @@ import { formatSrt, formatVtt, groupWordBoundariesToCues } from './subtitleGener
 import { chunkSpeechText } from './textCleaner';
 import type {
   ProviderId,
-  SpliceInputSegment,
   StudioSettings,
   SubtitleCue,
   WordBoundary,
 } from './types';
-import { encodePcm16Wav, estimateWordBoundaries, spliceAudioSegments } from './wavEncoder';
+import {
+  createSilenceBuffer,
+  encodePcm16Wav,
+  estimateWordBoundaries,
+  resampleMonoLinear,
+} from './wavEncoder';
 
 export interface PipelineProgress {
   readonly completedSegments: number;
@@ -30,17 +35,20 @@ export interface PipelineProgress {
 }
 
 export interface AssembledAudioResult {
-  readonly rawSamples: Float32Array;
+  readonly rawSamples: Float32Array | null;
   readonly sampleRate: number;
-  readonly wavBlob: Blob;
-  readonly wavUrl: string;
+  readonly wavBlob: Blob | null;
+  readonly wavUrl: string | null;
   readonly mp3Blob: Blob;
   readonly mp3Url: string;
   readonly durationMs: number;
   readonly srt: string;
   readonly vtt: string;
   readonly cues: readonly SubtitleCue[];
+  readonly prosodyBaked?: boolean;
 }
+
+const MAX_PCM_RETENTION_SAMPLES = 22050 * 180; // ~3 minutes uncompressed PCM cap to prevent OOM on giant books
 
 let sharedAudioCtx: AudioContext | null = null;
 
@@ -259,7 +267,8 @@ export async function exportWithProsody(
 
 /**
  * Applies legal normalization + pronunciation lexicon (preserving pause tags),
- * synthesizes speech chunks fast, splices silence, and builds WAV + MP3 + SRT + VTT.
+ * synthesizes speech chunks fast, streams incremental MP3 encoding inside a Worker,
+ * and caps uncompressed WAV memory for very long texts so 60+ min files download cleanly.
  */
 export async function assembleFinalAudio(
   script: string,
@@ -272,7 +281,8 @@ export async function assembleFinalAudio(
   lexiconEntries: readonly LexiconEntry[] = [],
   bakeProsody = false
 ): Promise<AssembledAudioResult> {
-  const normalizedScript = preprocessSpeechText(script, lexiconEntries, settings.legalNormalize);
+  const cleanInput = stripPageMarkers(script);
+  const normalizedScript = preprocessSpeechText(cleanInput, lexiconEntries, settings.legalNormalize);
   const rawSegments = parseScriptSegments(normalizedScript);
   const expandedTasks: Array<{ type: 'speech'; text: string } | { type: 'silence'; durationMs: number }> = [];
 
@@ -298,92 +308,171 @@ export async function assembleFinalAudio(
     throw new Error('Digite algum texto falado além das marcações de pausa.');
   }
 
-  const spliceInputs: SpliceInputSegment[] = [];
+  const effectiveBakeProsody =
+    bakeProsody || (cleanInput.length > 6000 && (settings.ratePercent !== 0 || settings.pitchSemitones !== 0));
+
+  const pcmChunks: Float32Array[] = [];
+  const leadingSilencesMs: number[] = [];
+  const mergedBoundaries: WordBoundary[] = [];
+  let retainPcm = true;
+  let totalSamples = 0;
+  let elapsedMs = 0;
   let completedSpeech = 0;
   let targetSampleRate = 24000;
-  let sampleRateLocked = false;
+  let mp3Stream: WorkerMp3Stream | null = null;
 
-  for (const task of expandedTasks) {
-    if (signal.aborted) {
-      throw new DOMException('Síntese cancelada pelo usuário.', 'AbortError');
-    }
+  try {
+    for (const task of expandedTasks) {
+      if (signal.aborted) {
+        throw new DOMException('Síntese cancelada pelo usuário.', 'AbortError');
+      }
 
-    if (task.type === 'silence') {
-      spliceInputs.push({ type: 'silence', durationMs: task.durationMs });
-      continue;
-    }
+      if (task.type === 'silence') {
+        if (!mp3Stream) {
+          leadingSilencesMs.push(task.durationMs);
+        } else {
+          const silenceLen = Math.ceil((targetSampleRate * Math.max(0, task.durationMs)) / 1000);
+          totalSamples += silenceLen;
+          elapsedMs += (silenceLen / targetSampleRate) * 1000;
+          if (retainPcm) {
+            if (totalSamples <= MAX_PCM_RETENTION_SAMPLES) {
+              pcmChunks.push(createSilenceBuffer(task.durationMs, targetSampleRate));
+            } else {
+              pcmChunks.length = 0;
+              retainPcm = false;
+            }
+          }
+          await mp3Stream.pushSilenceMs(task.durationMs);
+        }
+        continue;
+      }
 
-    onProgress?.({
-      completedSegments: completedSpeech,
-      totalSegments: speechTotal,
-      label: `Sintetizando segmento ${completedSpeech + 1} de ${speechTotal}...`,
-    });
+      onProgress?.({
+        completedSegments: completedSpeech,
+        totalSegments: speechTotal,
+        label: `Sintetizando segmento ${completedSpeech + 1} de ${speechTotal}...`,
+      });
 
-    const synth = await synthesizeProcessedChunk(
-      provider,
-      task.text,
-      voiceId,
-      settings,
-      signal,
-      localBackendAvailable,
-      (pct, modelLabel) => {
-        onProgress?.({
-          completedSegments: completedSpeech,
-          totalSegments: speechTotal,
-          label: modelLabel,
-          modelProgressPercent: pct,
+      const synth = await synthesizeProcessedChunk(
+        provider,
+        task.text,
+        voiceId,
+        settings,
+        signal,
+        localBackendAvailable,
+        (pct, modelLabel) => {
+          onProgress?.({
+            completedSegments: completedSpeech,
+            totalSegments: speechTotal,
+            label: modelLabel,
+            modelProgressPercent: pct,
+          });
+        },
+        effectiveBakeProsody
+      );
+
+      if (!mp3Stream) {
+        targetSampleRate = synth.sampleRate;
+        mp3Stream = await createWorkerMp3Stream(targetSampleRate, settings.mp3Bitrate);
+        for (const silMs of leadingSilencesMs) {
+          const silLen = Math.ceil((targetSampleRate * Math.max(0, silMs)) / 1000);
+          totalSamples += silLen;
+          elapsedMs += (silLen / targetSampleRate) * 1000;
+          if (retainPcm && totalSamples <= MAX_PCM_RETENTION_SAMPLES) {
+            pcmChunks.push(createSilenceBuffer(silMs, targetSampleRate));
+          } else {
+            pcmChunks.length = 0;
+            retainPcm = false;
+          }
+          await mp3Stream.pushSilenceMs(silMs);
+        }
+        leadingSilencesMs.length = 0;
+      }
+
+      const resampled = resampleMonoLinear(synth.samples, synth.sampleRate, targetSampleRate);
+      const segmentStartMs = Math.round(elapsedMs);
+      const segmentDurationMs = (resampled.length / targetSampleRate) * 1000;
+
+      for (const wb of synth.wordBoundaries) {
+        mergedBoundaries.push({
+          text: wb.text,
+          offsetMs: segmentStartMs + Math.max(0, Math.round(wb.offsetMs)),
+          durationMs: Math.max(40, Math.round(wb.durationMs)),
         });
-      },
-      bakeProsody
-    );
+      }
 
-    if (!sampleRateLocked) {
-      targetSampleRate = synth.sampleRate;
-      sampleRateLocked = true;
+      totalSamples += resampled.length;
+      elapsedMs += segmentDurationMs;
+
+      if (retainPcm) {
+        if (totalSamples <= MAX_PCM_RETENTION_SAMPLES) {
+          pcmChunks.push(resampled);
+        } else {
+          pcmChunks.length = 0;
+          retainPcm = false;
+        }
+      }
+
+      await mp3Stream.pushSamples(resampled);
+
+      completedSpeech += 1;
+      onProgress?.({
+        completedSegments: completedSpeech,
+        totalSegments: speechTotal,
+        label: `Segmento ${completedSpeech} de ${speechTotal} concluído.`,
+      });
     }
 
-    spliceInputs.push({
-      type: 'speech',
-      samples: synth.samples,
-      sampleRate: synth.sampleRate,
-      wordBoundaries: synth.wordBoundaries,
-    });
+    if (!mp3Stream) {
+      throw new Error('Nenhum áudio foi produzido na síntese.');
+    }
 
-    completedSpeech += 1;
     onProgress?.({
-      completedSegments: completedSpeech,
+      completedSegments: speechTotal,
       totalSegments: speechTotal,
-      label: `Segmento ${completedSpeech} de ${speechTotal} concluído.`,
+      label: `Finalizando arquivo MP3 (${settings.mp3Bitrate} kbps)...`,
     });
+
+    const mp3Blob = await mp3Stream.finish();
+    const mp3Url = URL.createObjectURL(mp3Blob);
+    const durationMs = Math.round((totalSamples / targetSampleRate) * 1000);
+
+    let rawSamples: Float32Array | null = null;
+    let wavBlob: Blob | null = null;
+    let wavUrl: string | null = null;
+
+    if (retainPcm && totalSamples > 0) {
+      const combined = new Float32Array(totalSamples);
+      let writePos = 0;
+      for (const chunk of pcmChunks) {
+        combined.set(chunk, writePos);
+        writePos += chunk.length;
+      }
+      pcmChunks.length = 0;
+      rawSamples = combined;
+      wavBlob = new Blob([encodePcm16Wav(combined, targetSampleRate)], { type: 'audio/wav' });
+      wavUrl = URL.createObjectURL(wavBlob);
+    }
+
+    const cues = groupWordBoundariesToCues(mergedBoundaries);
+    const srt = formatSrt(cues);
+    const vtt = formatVtt(cues);
+
+    return {
+      rawSamples,
+      sampleRate: targetSampleRate,
+      wavBlob,
+      wavUrl,
+      mp3Blob,
+      mp3Url,
+      durationMs,
+      srt,
+      vtt,
+      cues,
+      prosodyBaked: effectiveBakeProsody,
+    };
+  } catch (err) {
+    await mp3Stream?.cancel();
+    throw err;
   }
-
-  const spliced = spliceAudioSegments(spliceInputs, targetSampleRate);
-  const wavBlob = new Blob([spliced.wavBuffer], { type: 'audio/wav' });
-  const wavUrl = URL.createObjectURL(wavBlob);
-
-  onProgress?.({
-    completedSegments: speechTotal,
-    totalSegments: speechTotal,
-    label: `Codificando MP3 (${settings.mp3Bitrate} kbps)...`,
-  });
-
-  const mp3Blob = await encodeMp3BlobAsync(spliced.samples, spliced.sampleRate, settings.mp3Bitrate);
-  const mp3Url = URL.createObjectURL(mp3Blob);
-
-  const cues = groupWordBoundariesToCues(spliced.wordBoundaries);
-  const srt = formatSrt(cues);
-  const vtt = formatVtt(cues);
-
-  return {
-    rawSamples: spliced.samples,
-    sampleRate: spliced.sampleRate,
-    wavBlob,
-    wavUrl,
-    mp3Blob,
-    mp3Url,
-    durationMs: spliced.durationMs,
-    srt,
-    vtt,
-    cues,
-  };
 }

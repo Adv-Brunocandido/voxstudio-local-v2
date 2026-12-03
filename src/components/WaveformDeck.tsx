@@ -100,7 +100,7 @@ export function WaveformDeck({
     const palette = readWavePalette();
     const ws = WaveSurfer.create({
       container,
-      url: item.wavUrl,
+      url: item.wavUrl ?? item.mp3Url,
       height: 86,
       barWidth: 2,
       barGap: 2,
@@ -206,11 +206,21 @@ export function WaveformDeck({
     if (!item) return;
     const ext = fmt;
     const mime = fmt === 'mp3' ? 'audio/mpeg' : 'audio/wav';
-    if (ratePercent === 0 && pitchSemitones === 0) {
-      triggerDownload(fmt === 'mp3' ? item.mp3Blob : item.wavBlob, `voxstudio-${item.id}.${ext}`, mime);
+    if (fmt === 'wav' && !item.wavBlob) return;
+
+    const needsProsodyRebake =
+      !item.prosodyBaked &&
+      item.rawSamples !== null &&
+      (ratePercent !== 0 || pitchSemitones !== 0);
+
+    if (!needsProsodyRebake) {
+      const baseBlob = fmt === 'mp3' ? item.mp3Blob : item.wavBlob;
+      if (!baseBlob) return;
+      triggerDownload(baseBlob, `voxstudio-${item.id}.${ext}`, mime);
       return;
     }
 
+    if (!item.rawSamples) return;
     setExportingFmt(fmt);
     try {
       const processedBlob = await exportWithProsody(
@@ -226,6 +236,10 @@ export function WaveformDeck({
       setExportingFmt(null);
     }
   };
+
+  const mp3SizeLabel = item
+    ? `${Math.max(0.1, item.mp3Blob.size / (1024 * 1024)).toFixed(1)} MB`
+    : '';
 
   const skipSeconds = (delta: number): void => {
     const ws = wsRef.current;
@@ -252,13 +266,18 @@ export function WaveformDeck({
               onClick={() => void handleDownloadAudio('mp3')}
             >
               {exportingFmt === 'mp3' ? <Loader2 size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
-              {exportingFmt === 'mp3' ? 'Processando MP3...' : 'Baixar MP3'}
+              {exportingFmt === 'mp3' ? 'Processando MP3...' : `Baixar MP3 (${mp3SizeLabel})`}
             </button>
             <button
               type="button"
               className="chip-btn"
-              disabled={exportingFmt !== null}
+              disabled={exportingFmt !== null || !item.wavBlob}
               onClick={() => void handleDownloadAudio('wav')}
+              title={
+                item.wavBlob
+                  ? 'Baixar áudio sem compressão em formato WAV'
+                  : 'Áudio extenso (>3 min): exportação direta em MP3 otimizada para evitar travamentos de memória.'
+              }
             >
               {exportingFmt === 'wav' ? <Loader2 size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
               Baixar WAV

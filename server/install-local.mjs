@@ -36,7 +36,7 @@ function createWindowsShortcut(lnkPath, targetCmd, workingDir, description) {
 }
 
 async function main() {
-  console.log('=== Instalador Local — VoxStudio Local v2.3.0 ===');
+  console.log('=== Instalador Local — VoxStudio Local v2.4.0 ===');
 
   if (!fsSync.existsSync(path.join(PROJECT_ROOT, 'node_modules'))) {
     console.log('[1/4] Instalando dependências Node.js...');
@@ -86,7 +86,7 @@ async function main() {
           lnk,
           startCmd,
           PROJECT_ROOT,
-          'VoxStudio Local v2.3 — Estúdio & Leitor Neural Offline'
+          'VoxStudio Local v2.4 — Estúdio & Leitor Neural Offline'
         );
         console.log(`      ✓ Atalho: ${lnk}`);
       }

@@ -3,6 +3,7 @@ import {
   computeChunkCacheKey,
   computeReadingProgressPercent,
   splitDocumentIntoChunks,
+  splitDocumentWithMeta,
 } from '../src/core/reader';
 
 describe('readerStore helpers', () => {
@@ -69,5 +70,32 @@ describe('readerStore helpers', () => {
     expect(computeReadingProgressPercent(4, 10)).toBe(50);
     expect(computeReadingProgressPercent(9, 10)).toBe(100);
     expect(computeReadingProgressPercent(99, 10)).toBe(100);
+  });
+
+  it('detects PDF page markers and chapter headings cleanly while stripping internal markers', () => {
+    const sample = [
+      '[[PAGE:1]]',
+      '# Capítulo I — Introdução Geral',
+      '',
+      'Texto introdutório da primeira página.',
+      '',
+      '[[PAGE:2]]',
+      'PONTO ZERO DOIS: Execução Fiscal e Prescrição',
+      '',
+      'Conteúdo da segunda página sobre a Lei de Execuções Fiscais.',
+    ].join('\n');
+
+    const res = splitDocumentWithMeta(sample, 480);
+    expect(res.totalPages).toBe(2);
+    expect(res.chapters.length).toBe(2);
+    expect(res.chapters[0]?.title).toContain('Capítulo I');
+    expect(res.chapters[0]?.page).toBe(1);
+    expect(res.chapters[1]?.title).toContain('PONTO ZERO DOIS');
+    expect(res.chapters[1]?.page).toBe(2);
+    expect(res.chunkMeta[0]?.page).toBe(1);
+    expect(res.chunkMeta[res.chunkMeta.length - 1]?.page).toBe(2);
+    for (const c of res.chunks) {
+      expect(c).not.toContain('[[PAGE:');
+    }
   });
 });

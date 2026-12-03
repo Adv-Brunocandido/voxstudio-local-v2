@@ -6,6 +6,11 @@ export interface ImportedTextResult {
   readonly text: string;
 }
 
+/** Removes internal `[[PAGE:N]]` pagination markers before spoken synthesis or Studio editing. */
+export function stripPageMarkers(text: string): string {
+  return text.replace(/\[\[PAGE:\d+\]\]\s*/g, '');
+}
+
 function decodeWindows1252Byte(byteVal: number): string {
   // Windows-1252 0x80..0x9F overrides; 0xA0..0xFF match Unicode directly
   const cp1252: Record<number, string> = {
@@ -178,7 +183,7 @@ async function extractPdfText(file: File): Promise<string> {
       .replace(/[ \t]+\n/g, '\n')
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
-    if (pageText) pages.push(pageText);
+    if (pageText) pages.push(`[[PAGE:${p}]]\n${pageText}`);
   }
   return pages.join('\n\n').trim();
 }

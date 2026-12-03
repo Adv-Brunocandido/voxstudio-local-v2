@@ -1,10 +1,12 @@
-import { splitDocumentIntoChunks } from './reader';
+import { splitDocumentWithMeta, type ReaderChunkMeta } from './reader';
 
 export interface ReaderDocument {
   readonly id: string;
   readonly title: string;
   readonly text: string;
   readonly chunks: readonly string[];
+  readonly chunkMeta?: readonly ReaderChunkMeta[];
+  readonly totalPages?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -13,6 +15,8 @@ export interface ReaderProgress {
   readonly docId: string;
   readonly chunkIndex: number;
   readonly offsetSec: number;
+  readonly page?: number;
+  readonly chapter?: string;
   readonly provider: string;
   readonly voiceId: string;
   readonly updatedAt: string;
@@ -96,12 +100,14 @@ function txDone(tx: IDBTransaction): Promise<void> {
 export function createReaderDocument(title: string, text: string, existingId?: string): ReaderDocument {
   const cleanTitle = title.trim() || 'Documento sem título';
   const now = new Date().toISOString();
-  const chunks = splitDocumentIntoChunks(text);
+  const parsed = splitDocumentWithMeta(text);
   return {
     id: existingId ?? `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     title: cleanTitle,
     text,
-    chunks,
+    chunks: parsed.chunks,
+    chunkMeta: parsed.chunkMeta,
+    totalPages: parsed.totalPages,
     createdAt: now,
     updatedAt: now,
   };
@@ -188,8 +194,28 @@ export async function listAllReaderProgress(): Promise<Map<string, ReaderProgres
       map.set(item.docId, item);
     }
   } catch {
-    // Ignore
+    // Ignore IDB failure and use localStorage entries below
   }
+
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (!key || !key.startsWith(PROGRESS_LS_PREFIX)) continue;
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as ReaderProgress;
+        if (!parsed || typeof parsed.docId !== 'string') continue;
+        const existing = map.get(parsed.docId);
+        if (!existing || String(parsed.updatedAt ?? '') > String(existing.updatedAt ?? '')) {
+          map.set(parsed.docId, parsed);
+        }
+      }
+    }
+  } catch {
+    // Ignore localStorage read errors
+  }
+
   return map;
 }
 

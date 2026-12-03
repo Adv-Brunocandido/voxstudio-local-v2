@@ -6,7 +6,7 @@ import { ProviderSettingsModal } from './components/ProviderSettingsModal';
 import { ReaderPanel } from './components/ReaderPanel';
 import { ScriptEditor, type LivePlaybackStatus } from './components/ScriptEditor';
 import { TopBar } from './components/TopBar';
-import { VoicePacksPanel } from './components/VoicePacksPanel';
+import { VoicePacksPanel, type CustomVoiceUploadInput } from './components/VoicePacksPanel';
 import { VoiceSidebar } from './components/VoiceSidebar';
 import { WaveformDeck } from './components/WaveformDeck';
 import {
@@ -19,6 +19,7 @@ import {
   installPiperVoice,
   OPENAI_COMPAT_VOICES,
   removePiperVoice,
+  uploadCustomLocalPiperVoice,
 } from './core/apiClient';
 import { assembleFinalAudio, synthesizePreviewBlob } from './core/audioPipeline';
 import { KOKORO_BROWSER_VOICES } from './core/kokoroBrowser';
@@ -26,6 +27,7 @@ import { preprocessSpeechText } from './core/legalNormalizer';
 import { loadLexicon, saveLexicon, type LexiconEntry } from './core/lexicon';
 import {
   downloadBrowserPiperVoice,
+  importCustomBrowserPiperVoice,
   listBrowserPiperVoices,
   removeBrowserPiperVoice,
 } from './core/piperBrowser';
@@ -132,7 +134,7 @@ export function App() {
   useEffect(() => {
     return () => {
       for (const item of historyRef.current) {
-        URL.revokeObjectURL(item.wavUrl);
+        if (item.wavUrl) URL.revokeObjectURL(item.wavUrl);
         URL.revokeObjectURL(item.mp3Url);
       }
       stopAllLiveAudio();
@@ -335,6 +337,29 @@ export function App() {
   const handleRemoveBrowserPiperVoice = async (voiceId: string): Promise<void> => {
     await removeBrowserPiperVoice(voiceId);
     await refreshBrowserPiperList();
+  };
+
+  const handleUploadCustomVoice = async (input: CustomVoiceUploadInput): Promise<void> => {
+    setErrorBanner(null);
+    if (localBackendAvailable) {
+      const res = await uploadCustomLocalPiperVoice(input);
+      setPiperVoices(res.voices);
+      setInstalledDiskMb(res.installedDiskMb ?? 0);
+      setSettings((prev) => ({
+        ...prev,
+        provider: 'piper',
+        selectedVoiceByProvider: { ...prev.selectedVoiceByProvider, piper: res.voiceId },
+      }));
+      return;
+    }
+
+    const imported = await importCustomBrowserPiperVoice(input);
+    await refreshBrowserPiperList();
+    setSettings((prev) => ({
+      ...prev,
+      provider: 'piper-browser',
+      selectedVoiceByProvider: { ...prev.selectedVoiceByProvider, 'piper-browser': imported.id },
+    }));
   };
 
   const handleInstallSidebarVoice = async (voiceId: string): Promise<void> => {
@@ -566,12 +591,23 @@ export function App() {
         wavBlob: result.wavBlob,
         mp3Url: result.mp3Url,
         mp3Blob: result.mp3Blob,
+        ...(result.prosodyBaked ? { prosodyBaked: true } : {}),
         srt: result.srt,
         vtt: result.vtt,
         cues: result.cues,
       };
 
-      setHistory((prev) => [newItem, ...prev]);
+      setHistory((prev) => {
+        const next = [newItem, ...prev];
+        if (next.length > 8) {
+          for (const evicted of next.slice(8)) {
+            if (evicted.wavUrl) URL.revokeObjectURL(evicted.wavUrl);
+            URL.revokeObjectURL(evicted.mp3Url);
+          }
+          return next.slice(0, 8);
+        }
+        return next;
+      });
       setActiveHistoryId(newId);
     } catch (err) {
       setModelProgress(null);
@@ -595,7 +631,7 @@ export function App() {
     setHistory((prev) => {
       const target = prev.find((item) => item.id === id);
       if (target) {
-        URL.revokeObjectURL(target.wavUrl);
+        if (target.wavUrl) URL.revokeObjectURL(target.wavUrl);
         URL.revokeObjectURL(target.mp3Url);
       }
       const next = prev.filter((item) => item.id !== id);
@@ -697,6 +733,7 @@ export function App() {
             }}
             onInstallBrowserVoice={handleInstallBrowserPiperVoice}
             onRemoveBrowserVoice={handleRemoveBrowserPiperVoice}
+            onUploadCustomVoice={handleUploadCustomVoice}
             onSelectAndUseVoice={(provider, vId) => {
               setSettings((prev) => ({
                 ...prev,
