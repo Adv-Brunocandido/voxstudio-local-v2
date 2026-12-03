@@ -1,8 +1,23 @@
-import { Eraser, FileText, FileUp, Loader2, Play, Sparkles, Square, Timer, Trash2, Volume2 } from 'lucide-react';
-import { useRef } from 'react';
+import {
+  BookOpen,
+  Eraser,
+  FileText,
+  FileUp,
+  Loader2,
+  Pause,
+  Play,
+  Sparkles,
+  Square,
+  Timer,
+  Trash2,
+} from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ACCEPTED_FILE_EXTENSIONS, extractTextFromFile } from '../core/fileImporter';
 import { countStats } from '../core/pauseParser';
 import { stripMarkdownForTts } from '../core/textCleaner';
 import type { ProviderId } from '../core/types';
+
+export type LivePlaybackStatus = 'idle' | 'playing' | 'paused';
 
 interface ScriptEditorProps {
   readonly text: string;
@@ -10,14 +25,19 @@ interface ScriptEditorProps {
   readonly isGenerating: boolean;
   readonly progressLabel: string | null;
   readonly canGenerate: boolean;
+  readonly liveStatus: LivePlaybackStatus;
+  readonly activeLexiconCount: number;
   readonly onChangeText: (next: string) => void;
   readonly onGenerate: () => void;
   readonly onCancel: () => void;
-  readonly onSpeakLive: () => void;
+  readonly onTogglePlayPausePreview: () => void;
+  readonly onStopPreview: () => void;
+  readonly onOpenLexicon: () => void;
+  readonly onImportError: (msg: string) => void;
 }
 
 const SAMPLE_SCRIPT_PT =
-  'Olá! Bem-vindo ao VoxStudio Local dois ponto um. [pausa:600ms] Conforme o Art. 5º do CPC e entendimento do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano — agora exportados em MP3, WAV e SRT.';
+  'Olá! Bem-vindo ao VoxStudio Local dois ponto dois. [pausa:500ms] Conforme o Art. 988 do CPC e súmula vinculante do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano.';
 
 export function ScriptEditor({
   text,
@@ -25,13 +45,20 @@ export function ScriptEditor({
   isGenerating,
   progressLabel,
   canGenerate,
+  liveStatus,
+  activeLexiconCount,
   onChangeText,
   onGenerate,
   onCancel,
-  onSpeakLive,
+  onTogglePlayPausePreview,
+  onStopPreview,
+  onOpenLexicon,
+  onImportError,
 }: ScriptEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importingFile, setImportingFile] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const stats = countStats(text);
 
   const insertPauseTag = (tag: string): void => {
@@ -59,16 +86,37 @@ export function ScriptEditor({
 
   const handleImportFile = async (file: File | undefined): Promise<void> => {
     if (!file) return;
-    const content = await file.text();
-    onChangeText(content.slice(0, 100000));
+    setImportingFile(true);
+    try {
+      const result = await extractTextFromFile(file);
+      onChangeText(result.text.slice(0, 250000));
+    } catch (err) {
+      onImportError(err instanceof Error ? err.message : `Falha ao ler ${file.name}.`);
+    } finally {
+      setImportingFile(false);
+    }
   };
 
   return (
-    <section className="panel" aria-label="Editor de roteiro e síntese">
+    <section
+      className={`panel${isDragging ? ' is-dragging' : ''}`}
+      aria-label="Editor de roteiro e síntese"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        const dropped = e.dataTransfer.files[0];
+        if (dropped) void handleImportFile(dropped);
+      }}
+    >
       <div className="panel-header">
         <h2 className="panel-title">
-          <FileText size={15} aria-hidden="true" />
-          Roteiro de Voz
+          <FileText size={16} aria-hidden="true" />
+          Texto de Entrada
         </h2>
         <div className="chip-row">
           <button
@@ -77,34 +125,35 @@ export function ScriptEditor({
             onClick={() => onChangeText(SAMPLE_SCRIPT_PT)}
             disabled={isGenerating}
           >
-            <Sparkles size={12} aria-hidden="true" />
-            Exemplo PT-BR
+            <Sparkles size={13} aria-hidden="true" />
+            Exemplo Jurídico
           </button>
           <button
             type="button"
             className="chip-btn"
             onClick={() => onChangeText(stripMarkdownForTts(text))}
             disabled={isGenerating || text.trim().length === 0}
-            title="Remove cabeçalhos, tabelas, links e marcações Markdown mantendo as tags [pausa:...]"
+            title="Remove cabeçalhos, tabelas e marcações Markdown mantendo pausas"
           >
-            <Eraser size={12} aria-hidden="true" />
+            <Eraser size={13} aria-hidden="true" />
             Limpar Markdown
           </button>
           <button
             type="button"
             className="chip-btn"
             onClick={() => fileInputRef.current?.click()}
-            disabled={isGenerating}
+            disabled={isGenerating || importingFile}
+            title="Importa TXT, MD, PDF, DOCX, RTF, HTML, SRT, VTT, CSV ou XML"
           >
-            <FileUp size={12} aria-hidden="true" />
-            Importar TXT/MD
+            {importingFile ? <Loader2 size={13} aria-hidden="true" /> : <FileUp size={13} aria-hidden="true" />}
+            {importingFile ? 'Lendo arquivo...' : 'Importar Arquivo'}
           </button>
           <input
             ref={fileInputRef}
             type="file"
-            accept=".txt,.md,.srt,.vtt,text/plain"
+            accept={ACCEPTED_FILE_EXTENSIONS}
             className="sr-only"
-            aria-label="Selecionar arquivo de texto"
+            aria-label="Importar qualquer arquivo de texto (TXT, MD, PDF, DOCX, RTF, HTML, SRT, VTT)"
             onChange={(e) => {
               void handleImportFile(e.target.files?.[0]);
               e.target.value = '';
@@ -117,7 +166,7 @@ export function ScriptEditor({
             disabled={isGenerating || text.length === 0}
             aria-label="Limpar texto"
           >
-            <Trash2 size={12} aria-hidden="true" />
+            <Trash2 size={13} aria-hidden="true" />
             Limpar
           </button>
         </div>
@@ -125,9 +174,9 @@ export function ScriptEditor({
 
       <div className="editor-toolbar">
         <div className="chip-row" aria-label="Inserir pausas cronometradas">
-          <span className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <Timer size={12} aria-hidden="true" />
-            Inserir pausa:
+          <span className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Timer size={13} aria-hidden="true" />
+            Pausas:
           </span>
           <button type="button" className="chip-btn tabular" onClick={() => insertPauseTag('[pausa:500ms]')} disabled={isGenerating}>
             +0.5s
@@ -139,16 +188,26 @@ export function ScriptEditor({
             +2.0s
           </button>
         </div>
+
+        <button
+          type="button"
+          className="chip-btn"
+          onClick={onOpenLexicon}
+          title="Abrir aba Dicionário para cadastrar ou editar siglas e termos"
+        >
+          <BookOpen size={13} aria-hidden="true" />
+          Dicionário: {activeLexiconCount} siglas ativas
+        </button>
       </div>
 
       <label htmlFor="tts-script-textarea" className="sr-only">
-        Digite ou cole o texto a ser sintetizado
+        Digite, cole ou arraste um arquivo (TXT, PDF, DOCX, RTF, MD, HTML, SRT)
       </label>
       <textarea
         id="tts-script-textarea"
         ref={textareaRef}
         className="script-textarea"
-        placeholder="Digite o texto a ser sintetizado... Use [pausa:500ms] ou [pausa:1.5s] para inserir silêncio exato entre frases. Textos longos e Markdown são divididos automaticamente."
+        placeholder="Digite, cole seu texto jurídico/estudo ou arraste um arquivo (PDF, DOCX, RTF, TXT, MD, HTML, SRT)... Use [pausa:500ms] se quiser pausas exatas."
         value={text}
         onChange={(e) => onChangeText(e.target.value)}
         onKeyDown={(e) => {
@@ -164,42 +223,66 @@ export function ScriptEditor({
           <span>{stats.chars} caracteres</span>
           <span>{stats.words} palavras</span>
           <span>{stats.lines} linhas</span>
-          <span>
-            {stats.pauseCount} {stats.pauseCount === 1 ? 'pausa' : 'pausas'} ({(stats.totalPauseMs / 1000).toFixed(1)}s)
-          </span>
         </div>
 
-        <div className="action-row">
+        <div className="hero-actions">
           <button
             type="button"
-            className="btn-secondary"
-            onClick={onSpeakLive}
+            className="btn-secondary btn-hero"
+            onClick={onTogglePlayPausePreview}
             disabled={!canGenerate || isGenerating}
-            title="Reproduz diretamente pelo sintetizador Web Speech do navegador"
+            title="Ouvir imediatamente com a voz selecionada (com Pausar e Retomar)"
           >
-            <Volume2 size={15} aria-hidden="true" />
-            Ouvir ao vivo
+            {liveStatus === 'playing' ? (
+              <>
+                <Pause size={18} aria-hidden="true" />
+                Pausar Áudio
+              </>
+            ) : liveStatus === 'paused' ? (
+              <>
+                <Play size={18} aria-hidden="true" />
+                Retomar Áudio
+              </>
+            ) : (
+              <>
+                <Play size={18} aria-hidden="true" />
+                Pré-visualizar Áudio
+              </>
+            )}
           </button>
 
+          {liveStatus !== 'idle' && (
+            <button
+              type="button"
+              className="btn-danger btn-hero-stop"
+              onClick={onStopPreview}
+              aria-label="Parar pré-visualização"
+              title="Parar"
+            >
+              <Square size={16} aria-hidden="true" />
+              Parar
+            </button>
+          )}
+
           {isGenerating ? (
-            <button type="button" className="btn-danger" onClick={onCancel}>
-              <Square size={14} aria-hidden="true" />
-              Cancelar
+            <button type="button" className="btn-danger btn-hero" onClick={onCancel}>
+              <Square size={17} aria-hidden="true" />
+              Cancelar Geração
             </button>
           ) : (
             <button
               type="button"
-              className="btn-primary"
+              className="btn-primary btn-hero"
               onClick={onGenerate}
               disabled={!canGenerate || provider === 'webspeech'}
               title={
                 provider === 'webspeech'
-                  ? 'Web Speech só reproduz ao vivo. Use Piper Neural, Piper Navegador, Kokoro, SAPI ou Azure para gerar MP3 + WAV + SRT.'
+                  ? 'Web Speech só reproduz ao vivo (botão à esquerda). Para gerar MP3/WAV, escolha Piper Neural ou Piper Navegador.'
                   : 'Gerar MP3 + WAV + Legendas (Ctrl+Enter)'
               }
             >
-              <Play size={15} aria-hidden="true" />
-              Gerar Áudio
+              <Play size={18} aria-hidden="true" />
+              Gerar Áudio (MP3 / WAV)
             </button>
           )}
         </div>
@@ -208,7 +291,7 @@ export function ScriptEditor({
       {isGenerating && progressLabel && (
         <div className="status-banner is-info" style={{ marginTop: 12 }} role="status">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <Loader2 size={15} aria-hidden="true" />
+            <Loader2 size={16} aria-hidden="true" />
             {progressLabel}
           </span>
         </div>

@@ -5,11 +5,10 @@ import {
   synthesizePiper,
   synthesizeSapi,
 } from './apiClient';
-import { applyProsodyDsp } from './dsp';
+import { applyProsodyAsync, encodeMp3BlobAsync } from './dspWorkerClient';
 import { synthesizeKokoroBrowser } from './kokoroBrowser';
 import { preprocessSpeechText } from './legalNormalizer';
 import type { LexiconEntry } from './lexicon';
-import { encodeMp3Blob } from './mp3Encoder';
 import { parseScriptSegments } from './pauseParser';
 import { synthesizePiperBrowser } from './piperBrowser';
 import { formatSrt, formatVtt, groupWordBoundariesToCues } from './subtitleGenerator';
@@ -186,7 +185,7 @@ export async function synthesizeProcessedChunk(
   }
 
   const rawDurationMs = Math.round((rawSamples.length / sampleRate) * 1000);
-  const processedSamples = applyProsodyDsp(rawSamples, sampleRate, {
+  const processedSamples = await applyProsodyAsync(rawSamples, sampleRate, {
     tempo: applyTempoDsp ? tempoFactor : 1.0,
     semitones: applyPitchDsp ? semitones : 0,
   });
@@ -337,7 +336,7 @@ export async function assembleFinalAudio(
     label: `Codificando MP3 (${settings.mp3Bitrate} kbps)...`,
   });
 
-  const mp3Blob = encodeMp3Blob(spliced.samples, spliced.sampleRate, settings.mp3Bitrate);
+  const mp3Blob = await encodeMp3BlobAsync(spliced.samples, spliced.sampleRate, settings.mp3Bitrate);
   const mp3Url = URL.createObjectURL(mp3Blob);
 
   const cues = groupWordBoundariesToCues(spliced.wordBoundaries);

@@ -1,49 +1,42 @@
-# VoxStudio Local v2.1
+# VoxStudio Local v2.2
 
-Estúdio TTS privado + Leitor contínuo de documentos + Dicionário de Pronúncia Jurídica com síntese neural PT-BR/PT-PT offline e client-side.
-
-## Acesso Online (Domínio Gratuito — GitHub Pages)
-
-- **Site ao vivo:** https://adv-brunocandido.github.io/voxstudio-local-v2/
-
-No modo online (sem servidor local), o navegador utiliza automaticamente o **Piper Navegador** (OPFS, com **Faber PT-BR**, **Edresson PT-BR** e **Tugão PT-PT**), além de **Kokoro-82M WebGPU/WASM** (runtime ORT local), **Azure Speech BYOK** (com sua chave gratuita F0) e **Web Speech**, com exportação direta em **MP3 / WAV / SRT / WebVTT**.
+Estúdio de síntese de voz neural privado, rápido e sem travamentos + **Leitor Contínuo** + **Dicionário de Pronúncia Jurídica**, disponível em **versão instalada no computador (Windows offline ultrarrápida)** e **versão Web no navegador (GitHub Pages)**.
 
 ---
 
-## Inicialização Rápida com 1 Clique (Windows — Offline Completo)
+## Versões Disponíveis (Histórico & Acesso)
 
-1. Execute **`Iniciar_VoxStudio.cmd`** (ou o atalho **`VoxStudio Local 2.0.lnk`** / **`Abrir VoxStudio 2.0.cmd`**).
-2. O servidor local sobe em segundo plano em `http://127.0.0.1:4178` e abre a janela dedicada do estúdio com o catálogo oficial completo **Piper ONNX** (190+ pacotes gratuitos, incluindo **Faber**, **Cadu**, **Jeff**, **Edresson** e **Tugão**) e vozes **SAPI** do Windows.
-3. Para encerrar o servidor em segundo plano, execute **`Parar_VoxStudio.cmd`** (ou `npm.cmd run app:stop`).
-
----
-
-## Novidades da Versão 2.1.0
-
-- **Exportação direta em MP3 (`@breezystack/lamejs` client-side):**
-  - Escolha entre **96**, **128** e **192 kbps** no painel lateral e baixe em **MP3**, **WAV**, **SRT** e **WebVTT** (no Estúdio, Histórico e Leitor).
-- **Tom (Pitch) e Velocidade universais em todos os provedores:**
-  - Ajuste de **Velocidade (-50% a +100% / 0.5x a 2.0x)** e **Tom (-12 a +12 semitons)** via DSP **WSOLA** de alta precisão em Piper, Piper Navegador, Kokoro, SAPI e OpenAI-Compatível (e SSML nativo no Azure).
-- **Aba Dicionário & Normalização Jurídica:**
-  - Mais de **60 verbetes jurídicos brasileiros** pré-carregados (`STF`, `STJ`, `CPC`, `CF/88`, `REsp`, `RPV`, `PJe`, `CDA`, etc.).
-  - Normalização automática de `Art. 5º`, `§ 2º`, `inciso IV`, valores em `R$` e percentuais (`%`) preservando tags `[pausa:...]`, com pré-visualização, teste de leitura e importar/exportar **JSON/CSV**.
-- **Aba Leitor Contínuo com Retomada ("Continuar de onde parou"):**
-  - Biblioteca local persistente (`IndexedDB`), leitura em blocos com destaque automático, prefetch dos próximos 2 blocos, marcadores, atalhos `-15s / +15s`, exportação MP3 completa e salvamento automático do bloco e segundo exatos onde você parou.
-- **Aba Pacotes de Voz (190+ vozes gratuitas `rhasspy/piper-voices`):**
-  - Baixe, gerencie ou remova pacotes individuais com barra de progresso ou instale todas as vozes portuguesas em 1 clique.
-- **Azure BYOK Guia F0:**
-  - Passo a passo integrado em **Provedores** para criar sua chave gratuita oficial Microsoft Azure Speech (**Plano F0 — 500 mil caracteres/mês**).
-- **Runtime Kokoro ONNX 100% Local (`public/ort/`):**
-  - Arquivos WASM/MJS servidos localmente com zero erros de CSP e catálogo alinhado às vozes suportadas pelo `kokoro-js`.
+| Versão | Modo | Destaques | Link |
+| :--- | :--- | :--- | :--- |
+| **v2.2.0 (Atual)** | Web Online + Instalador Local | Interface ampla e limpa, Web Worker para DSP/MP3 sem travamentos, daemon Piper quente em RAM, botões grandes com **Pausar / Parar**, importação universal (**PDF, DOCX, RTF, HTML, MD, TXT, SRT, VTT**) e instalador 1-clique | [Abrir Web](https://adv-brunocandido.github.io/voxstudio-local-v2/) · [Release v2.2.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.2.0) |
+| **v2.1.0** | Web + Local | MP3 client-side, ajuste universal de tom/velocidade, Dicionário Jurídico e Leitor contínuo | [Tag v2.1.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.1.0) |
+| **v2.0.0** | Web + Local | Adição de vozes PT-BR (**Faber, Cadu, Jeff, Edresson, Tugão**), Kokoro WebGPU e atalhos 1-clique | [Tag v2.0.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.0.0) |
+| **v1.0.0** | Repositório separado | Primeira edição clássica preservada intacta | [voxstudio-local v1.0](https://github.com/Adv-Brunocandido/voxstudio-local) |
 
 ---
 
-## Instalação Manual (Desenvolvedores)
+## Instalação Local no Computador (Windows — Velocidade Máxima Offline)
 
-```powershell
-cd "c:\FOLDER APPS\voxstudio-local-v2"
-npm.cmd install
-npm.cmd run setup:piper:pt   # Instala piper-tts e todas as 5 vozes neurais PT-BR/PT-PT
-npm.cmd run build
-npm.cmd run app:start        # Inicia em segundo plano e abre o app em http://127.0.0.1:4178
-```
+1. Baixe e extraia **`VoxStudio-Local-v2.2.0-Windows.zip`** (na aba **Releases** do GitHub ou Google Drive).
+2. Execute **`Instalar_VoxStudio_Local.cmd`** com duplo clique.
+   - Instala dependências, compila a interface, baixa permanentemente o motor Piper e todas as 5 vozes neurais portuguesas (**Faber**, **Cadu**, **Jeff**, **Edresson**, **Tugão**) em `%APPDATA%\voxstudio-piper`, e cria o atalho **`VoxStudio Local`** na Área de Trabalho e Menu Iniciar.
+3. Para abrir o estúdio, clique em **`VoxStudio Local`** ou **`Iniciar_VoxStudio.cmd`** (encerre com **`Parar_VoxStudio.cmd`**).
+
+> No modo local instalado, um **daemon Python Piper em memória RAM** (`server/piper-worker.py`) mantém os modelos pré-carregados e sintetiza segmentos até **15x mais rápido** do que o navegador.
+
+---
+
+## Uso Online Direto no Navegador (GitHub Pages)
+
+- Acesse: **https://adv-brunocandido.github.io/voxstudio-local-v2/**
+- Funciona 100% no navegador com **Piper Navegador (Faber PT-BR, Edresson, Tugão em OPFS)**, **Web Speech**, **Kokoro-82M (Inglês)** e **Azure Speech F0 (Francisca e Antonio grátis — até 500 mil caracteres/mês)**.
+
+---
+
+## Recursos Principais (v2.2.0)
+
+- **Interface Studio Editorial Ampla e Limpa:** botões grandes (`48px`), área de texto generosa, seletor único de motor no topo e controles diretos de **Pré-visualizar Áudio**, **Pausar / Retomar** e **Parar**.
+- **Zero Travamentos:** processamento de **Tom (-12 a +12 st)**, **Velocidade (-50% a +100% / 0.5x a 2.0x)** e codificação **MP3 (96 / 128 / 192 kbps)** em **Web Worker** fora da thread da tela.
+- **Importação Universal de Textos:** abra ou arraste **PDF**, **DOCX**, **RTF**, **HTML**, **TXT**, **Markdown**, **SRT**, **VTT**, **CSV**, **JSON** ou **XML** diretamente para o Estúdio ou para a Biblioteca do Leitor.
+- **Dicionário de Pronúncia Jurídica:** 65+ siglas e expressões brasileiras pré-carregadas (`STF`, `CPC`, `CF/88`, `Art. 5º`, `§ 2º`, `inciso IV`, `R$`, `%`), personalizável por verbete e importável em JSON/CSV.
+- **Leitor Contínuo com Retomada:** salva automaticamente o bloco e o segundo exatos em `IndexedDB`, oferecendo o botão **"Continuar de onde parou"** e exportação MP3 completa.

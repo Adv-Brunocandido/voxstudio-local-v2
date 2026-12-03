@@ -12,6 +12,7 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
+  Square,
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,6 +34,7 @@ import {
   type ReaderDocument,
   type ReaderProgress,
 } from '../core/db';
+import { ACCEPTED_FILE_EXTENSIONS, extractTextFromFile } from '../core/fileImporter';
 import { preprocessSpeechText } from '../core/legalNormalizer';
 import { hashLexicon, type LexiconEntry } from '../core/lexicon';
 import {
@@ -40,16 +42,18 @@ import {
   computeReadingProgressPercent,
   formatDurationClock,
 } from '../core/reader';
-import type { StudioSettings } from '../core/types';
+import type { StudioSettings, VoiceOption } from '../core/types';
 import { encodePcm16Wav } from '../core/wavEncoder';
 
 interface ReaderPanelProps {
   readonly settings: StudioSettings;
+  readonly voices: readonly VoiceOption[];
   readonly voiceId: string;
   readonly voiceName: string;
   readonly localBackendAvailable: boolean;
   readonly lexicon: readonly LexiconEntry[];
   readonly studioScriptText: string;
+  readonly onSelectVoice: (voiceId: string) => void;
   readonly onRateChange: (value: number) => void;
   readonly onPitchChange: (value: number) => void;
 }
@@ -77,11 +81,13 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 export function ReaderPanel({
   settings,
+  voices,
   voiceId,
   voiceName,
   localBackendAvailable,
   lexicon,
   studioScriptText,
+  onSelectVoice,
   onRateChange,
   onPitchChange,
 }: ReaderPanelProps) {
@@ -100,6 +106,7 @@ export function ReaderPanel({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isExportingMp3, setIsExportingMp3] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -109,7 +116,10 @@ export function ReaderPanel({
   const activeChunkRef = useRef(0);
   const offsetSecRef = useRef(0);
   const activeDocRef = useRef<ReaderDocument | null>(null);
+  const synthesizedTempoRef = useRef<number>(1.0);
   const abortRef = useRef<AbortController | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
+  const prefetchTimerRef = useRef<number | null>(null);
   const blockRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -150,7 +160,15 @@ export function ReaderPanel({
     [settings.provider, voiceId]
   );
 
+  const clearPrefetchTimer = useCallback(() => {
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  }, []);
+
   const stopPlayback = useCallback(() => {
+    clearPrefetchTimer();
     abortRef.current?.abort();
     abortRef.current = null;
     if (audioRef.current) {
@@ -161,9 +179,17 @@ export function ReaderPanel({
     }
     setIsPlaying(false);
     setIsBuffering(false);
-  }, []);
+  }, [clearPrefetchTimer]);
 
-  // Load saved library & restore last opened document on mount
+  // Adjust live playback speed smoothly when slider moves during playback
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !isPlaying) return;
+    const desiredTempo = Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100));
+    const ratio = desiredTempo / (synthesizedTempoRef.current || 1.0);
+    audio.playbackRate = Math.max(0.5, Math.min(2.0, ratio));
+  }, [settings.ratePercent, isPlaying]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -204,7 +230,6 @@ export function ReaderPanel({
     };
   }, []);
 
-  // Persist last active doc id
   useEffect(() => {
     if (!activeDocId) return;
     try {
@@ -214,7 +239,6 @@ export function ReaderPanel({
     }
   }, [activeDocId]);
 
-  // Save reading progress every 2s while playing, plus pagehide/visibilitychange
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (isPlayingRef.current && activeDocRef.current) {
@@ -237,13 +261,13 @@ export function ReaderPanel({
       document.removeEventListener('visibilitychange', flushOnHide);
       flushOnHide();
       stopPlayback();
+      exportAbortRef.current?.abort();
       if (currentBlobUrlRef.current) {
         URL.revokeObjectURL(currentBlobUrlRef.current);
       }
     };
   }, [persistProgressNow, stopPlayback]);
 
-  // Smoothly scroll highlighted block into view
   useEffect(() => {
     const el = blockRefs.current.get(activeChunkIndex);
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -304,7 +328,6 @@ export function ReaderPanel({
       setOffsetSec(startOffsetSec);
       await persistProgressNow(doc.id, index, startOffsetSec);
 
-      // Web Speech block-by-block fallback when provider === 'webspeech'
       if (settings.provider === 'webspeech') {
         if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
           setErrorMsg('Web Speech API não disponível neste navegador.');
@@ -342,6 +365,7 @@ export function ReaderPanel({
       setStatusNote(`Preparando bloco ${index + 1} de ${doc.chunks.length}...`);
 
       try {
+        const activeTempo = Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100));
         const { wavBuffer, durationMs } = await loadOrSynthChunkWav(chunkText, controller.signal);
         if (controller.signal.aborted) return;
 
@@ -353,7 +377,9 @@ export function ReaderPanel({
 
         const audio = audioRef.current ?? new Audio();
         audioRef.current = audio;
+        synthesizedTempoRef.current = activeTempo;
         audio.src = blobUrl;
+        audio.playbackRate = 1.0;
         setChunkDurationSec(durationMs / 1000);
 
         audio.ontimeupdate = () => {
@@ -408,12 +434,15 @@ export function ReaderPanel({
           });
         }
 
-        // Background prefetch of next 2 chunks
-        for (const ahead of [index + 1, index + 2]) {
-          const nextText = doc.chunks[ahead];
-          if (nextText) {
-            void loadOrSynthChunkWav(nextText, controller.signal).catch(() => {});
-          }
+        // Gentle sequential prefetch of ONLY 1 block ahead after audio playback settles
+        const nextText = doc.chunks[index + 1];
+        if (nextText) {
+          clearPrefetchTimer();
+          prefetchTimerRef.current = window.setTimeout(() => {
+            if (!controller.signal.aborted && isPlayingRef.current) {
+              void loadOrSynthChunkWav(nextText, controller.signal).catch(() => {});
+            }
+          }, 500);
         }
       } catch (err) {
         setIsBuffering(false);
@@ -423,7 +452,7 @@ export function ReaderPanel({
         }
       }
     },
-    [stopPlayback, persistProgressNow, settings, lexicon, voiceId, voiceName, loadOrSynthChunkWav]
+    [stopPlayback, clearPrefetchTimer, persistProgressNow, settings, lexicon, voiceId, voiceName, loadOrSynthChunkWav]
   );
 
   const handleTogglePlay = (): void => {
@@ -504,17 +533,24 @@ export function ReaderPanel({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const content = await file.text();
-    if (!content.trim()) return;
-    const created = createReaderDocument(file.name.replace(/\.\w+$/, ''), content);
-    await saveReaderDocument(created);
-    setDocs((prev) => [created, ...prev]);
-    await handleSelectDoc(created);
+    setImportingFile(true);
+    setErrorMsg(null);
+    try {
+      const extracted = await extractTextFromFile(file);
+      const created = createReaderDocument(extracted.title, extracted.text);
+      await saveReaderDocument(created);
+      setDocs((prev) => [created, ...prev]);
+      await handleSelectDoc(created);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : `Falha ao importar ${file.name}.`);
+    } finally {
+      setImportingFile(false);
+    }
   };
 
   const handleImportFromStudio = async (): Promise<void> => {
     if (!studioScriptText.trim()) {
-      setErrorMsg('O roteiro do Estúdio está vazio para importar.');
+      setErrorMsg('O texto de entrada do Estúdio está vazio para importar.');
       return;
     }
     const firstLine = studioScriptText.trim().split(/\r?\n/)[0]?.slice(0, 48) || 'Roteiro do Estúdio';
@@ -564,12 +600,15 @@ export function ReaderPanel({
   const handleExportWholeMp3 = async (): Promise<void> => {
     if (!activeDoc) return;
     if (settings.provider === 'webspeech') {
-      setErrorMsg('Selecione um provedor neural/local (Piper, Piper Navegador, Kokoro, SAPI ou Azure) para exportar MP3.');
+      setErrorMsg('Selecione um motor neural/local no topo para exportar MP3.');
       return;
     }
+    clearPrefetchTimer();
+    abortRef.current?.abort();
     setErrorMsg(null);
     setIsExportingMp3(true);
     const controller = new AbortController();
+    exportAbortRef.current = controller;
     try {
       setStatusNote('Gerando MP3 completo do documento...');
       const result = await assembleFinalAudio(
@@ -586,11 +625,16 @@ export function ReaderPanel({
       downloadBlob(result.mp3Blob, `${safeName}.mp3`);
       URL.revokeObjectURL(result.wavUrl);
       URL.revokeObjectURL(result.mp3Url);
-      setStatusNote(null);
+      setStatusNote('MP3 completo exportado.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Falha ao exportar MP3.');
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setErrorMsg(err instanceof Error ? err.message : 'Falha ao exportar MP3.');
+      } else {
+        setStatusNote('Exportação MP3 cancelada.');
+      }
     } finally {
       setIsExportingMp3(false);
+      exportAbortRef.current = null;
     }
   };
 
@@ -603,41 +647,43 @@ export function ReaderPanel({
       <aside className="panel reader-library" aria-label="Biblioteca do Leitor">
         <div className="panel-header">
           <h2 className="panel-title">
-            <BookOpenText size={15} aria-hidden="true" />
+            <BookOpenText size={16} aria-hidden="true" />
             Biblioteca Salva
           </h2>
           <button
             type="button"
             className="btn-secondary"
-            style={{ height: 28, fontSize: 12 }}
+            style={{ height: 32, fontSize: 13 }}
             onClick={() => setShowNewForm((prev) => !prev)}
           >
-            <Plus size={13} aria-hidden="true" />
+            <Plus size={14} aria-hidden="true" />
             Novo
           </button>
         </div>
 
-        <div className="chip-row" style={{ marginBottom: 10 }}>
+        <div className="chip-row" style={{ marginBottom: 12 }}>
           <button
             type="button"
             className="chip-btn"
+            disabled={importingFile}
             onClick={() => fileInputRef.current?.click()}
+            title="Importar PDF, DOCX, RTF, TXT, MD, HTML, SRT ou VTT"
           >
-            <FolderUp size={12} aria-hidden="true" />
-            Importar TXT/MD
+            {importingFile ? <Loader2 size={13} aria-hidden="true" /> : <FolderUp size={13} aria-hidden="true" />}
+            {importingFile ? 'Lendo...' : 'Importar Arquivo'}
           </button>
           <button
             type="button"
             className="chip-btn"
             onClick={() => void handleImportFromStudio()}
           >
-            <FileText size={12} aria-hidden="true" />
+            <FileText size={13} aria-hidden="true" />
             Do Estúdio
           </button>
           <input
             ref={fileInputRef}
             type="file"
-            accept=".txt,.md,.srt"
+            accept={ACCEPTED_FILE_EXTENSIONS}
             style={{ display: 'none' }}
             onChange={(ev) => void handleImportFile(ev)}
           />
@@ -654,7 +700,7 @@ export function ReaderPanel({
             />
             <textarea
               className="script-textarea"
-              style={{ minHeight: 110 }}
+              style={{ minHeight: 130 }}
               placeholder="Cole o texto completo para ouvir e acompanhar..."
               value={newBody}
               onChange={(e) => setNewBody(e.target.value)}
@@ -665,7 +711,7 @@ export function ReaderPanel({
                 Cancelar
               </button>
               <button type="submit" className="btn-primary">
-                Salvar na Biblioteca
+                Salvar
               </button>
             </div>
           </form>
@@ -695,11 +741,11 @@ export function ReaderPanel({
                 <button
                   type="button"
                   className="icon-btn"
-                  style={{ height: 28 }}
+                  style={{ height: 30 }}
                   onClick={() => void handleDeleteDoc(doc.id)}
                   aria-label={`Excluir ${doc.title}`}
                 >
-                  <Trash2 size={12} aria-hidden="true" />
+                  <Trash2 size={13} aria-hidden="true" />
                 </button>
               </div>
             );
@@ -720,8 +766,8 @@ export function ReaderPanel({
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">{activeDoc.title}</h2>
-                  <p className="muted-note tabular">
-                    Voz ativa: {voiceName} · Bloco {activeChunkIndex + 1} de {activeDoc.chunks.length} ({percentDone}%)
+                  <p className="muted-note tabular" style={{ marginTop: 4 }}>
+                    Bloco {activeChunkIndex + 1} de {activeDoc.chunks.length} ({percentDone}%) · {voiceName}
                   </p>
                 </div>
 
@@ -731,18 +777,29 @@ export function ReaderPanel({
                     className="chip-btn"
                     onClick={() => void handleAddBookmark()}
                   >
-                    <Bookmark size={12} aria-hidden="true" />
+                    <Bookmark size={13} aria-hidden="true" />
                     Marcar Ponto
                   </button>
-                  <button
-                    type="button"
-                    className="chip-btn"
-                    disabled={isExportingMp3}
-                    onClick={() => void handleExportWholeMp3()}
-                  >
-                    {isExportingMp3 ? <Loader2 size={12} aria-hidden="true" /> : <Download size={12} aria-hidden="true" />}
-                    {isExportingMp3 ? 'Gerando MP3...' : 'Exportar MP3 Completo'}
-                  </button>
+                  {isExportingMp3 ? (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ height: 34, fontSize: 13 }}
+                      onClick={() => exportAbortRef.current?.abort()}
+                    >
+                      <Square size={13} aria-hidden="true" />
+                      Cancelar MP3
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => void handleExportWholeMp3()}
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      Exportar MP3 Completo
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -754,10 +811,11 @@ export function ReaderPanel({
                   </div>
                   <button
                     type="button"
-                    className="btn-primary"
+                    className="btn-primary btn-hero"
+                    style={{ height: 42 }}
                     onClick={handleResumeWhereLeftOff}
                   >
-                    <History size={14} aria-hidden="true" />
+                    <History size={16} aria-hidden="true" />
                     Continuar de onde parou
                   </button>
                 </div>
@@ -767,35 +825,49 @@ export function ReaderPanel({
                 <div className="transport-group">
                   <button
                     type="button"
-                    className="btn-primary"
+                    className="btn-primary btn-hero"
                     disabled={isBuffering}
                     onClick={handleTogglePlay}
                   >
                     {isBuffering ? (
-                      <Loader2 size={15} aria-hidden="true" />
+                      <Loader2 size={17} aria-hidden="true" />
                     ) : isPlaying ? (
-                      <Pause size={15} aria-hidden="true" />
+                      <Pause size={17} aria-hidden="true" />
                     ) : (
-                      <Play size={15} aria-hidden="true" />
+                      <Play size={17} aria-hidden="true" />
                     )}
                     {isBuffering ? 'Carregando...' : isPlaying ? 'Pausar' : 'Tocar'}
                   </button>
 
+                  {isPlaying && (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ height: 48 }}
+                      onClick={stopPlayback}
+                      aria-label="Parar leitura"
+                    >
+                      <Square size={15} aria-hidden="true" />
+                      Parar
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     className="icon-btn"
+                    style={{ height: 44 }}
                     disabled={activeChunkIndex <= 0}
                     onClick={() => void playBlock(activeDoc, Math.max(0, activeChunkIndex - 1), 0)}
                     aria-label="Bloco anterior"
-                    title="Bloco anterior"
                   >
-                    <SkipBack size={13} aria-hidden="true" />
+                    <SkipBack size={15} aria-hidden="true" />
                     Anterior
                   </button>
 
                   <button
                     type="button"
                     className="icon-btn"
+                    style={{ height: 44 }}
                     onClick={() => handleSeekRelative(-15)}
                     title="Voltar 15 segundos"
                   >
@@ -805,6 +877,7 @@ export function ReaderPanel({
                   <button
                     type="button"
                     className="icon-btn"
+                    style={{ height: 44 }}
                     onClick={() => handleSeekRelative(15)}
                     title="Avançar 15 segundos"
                   >
@@ -814,27 +887,28 @@ export function ReaderPanel({
                   <button
                     type="button"
                     className="icon-btn"
+                    style={{ height: 44 }}
                     disabled={activeChunkIndex + 1 >= activeDoc.chunks.length}
                     onClick={() => void playBlock(activeDoc, activeChunkIndex + 1, 0)}
                     aria-label="Próximo bloco"
-                    title="Próximo bloco"
                   >
                     Próximo
-                    <SkipForward size={13} aria-hidden="true" />
+                    <SkipForward size={15} aria-hidden="true" />
                   </button>
 
                   <button
                     type="button"
                     className="icon-btn"
+                    style={{ height: 44 }}
                     onClick={() => void playBlock(activeDoc, 0, 0)}
                     title="Reiniciar documento"
-                    aria-label="Reiniciar documento do bloco 1"
+                    aria-label="Reiniciar documento"
                   >
-                    <RotateCcw size={13} aria-hidden="true" />
+                    <RotateCcw size={15} aria-hidden="true" />
                   </button>
                 </div>
 
-                <span className="muted-note tabular">
+                <span className="muted-note tabular" style={{ fontSize: 14 }}>
                   {formatDurationClock(offsetSec)}
                   {chunkDurationSec > 0 ? ` / ${formatDurationClock(chunkDurationSec)}` : ''}
                 </span>
@@ -845,6 +919,24 @@ export function ReaderPanel({
               </div>
 
               <div className="reader-prosody-inline">
+                {voices.length > 0 && (
+                  <label className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    Voz
+                    <select
+                      className="select-input"
+                      style={{ width: 'auto', minWidth: 210, height: 34 }}
+                      value={voiceId}
+                      onChange={(e) => onSelectVoice(e.target.value)}
+                    >
+                      {voices.slice(0, 60).map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.locale})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
                 <label className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   Velocidade ({(1 + settings.ratePercent / 100).toFixed(2)}x)
                   <input
@@ -855,9 +947,10 @@ export function ReaderPanel({
                     value={settings.ratePercent}
                     onChange={(e) => onRateChange(Number(e.target.value))}
                     className="range-slider"
-                    style={{ width: 110 }}
+                    style={{ width: 120 }}
                   />
                 </label>
+
                 <label className="muted-note" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   Tom ({settings.pitchSemitones > 0 ? `+${settings.pitchSemitones}` : settings.pitchSemitones} st)
                   <input
@@ -868,9 +961,10 @@ export function ReaderPanel({
                     value={settings.pitchSemitones}
                     onChange={(e) => onPitchChange(Number(e.target.value))}
                     className="range-slider"
-                    style={{ width: 110 }}
+                    style={{ width: 120 }}
                   />
                 </label>
+
                 {statusNote && <span className="muted-note">{statusNote}</span>}
               </div>
 
@@ -889,7 +983,7 @@ export function ReaderPanel({
                       <button
                         type="button"
                         className="icon-btn"
-                        style={{ height: 24, padding: '0 6px' }}
+                        style={{ height: 26, padding: '0 6px' }}
                         onClick={() => void handleRemoveBookmark(bm.id)}
                         aria-label="Remover marcador"
                       >

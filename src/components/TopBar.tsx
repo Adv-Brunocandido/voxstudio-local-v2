@@ -6,7 +6,6 @@ import {
   Moon,
   PackageCheck,
   Settings2,
-  ShieldCheck,
   Sun,
 } from 'lucide-react';
 import type { AppTab, ProviderId, ThemeMode } from '../core/types';
@@ -27,17 +26,17 @@ const APP_TABS: readonly { readonly id: AppTab; readonly label: string }[] = [
   { id: 'studio', label: 'Estúdio' },
   { id: 'reader', label: 'Leitor' },
   { id: 'lexicon', label: 'Dicionário' },
-  { id: 'packs', label: 'Pacotes de Voz' },
+  { id: 'packs', label: 'Pacotes' },
 ];
 
-const PROVIDERS: readonly { readonly id: ProviderId; readonly label: string }[] = [
-  { id: 'piper', label: 'Piper Neural' },
-  { id: 'piper-browser', label: 'Piper Navegador' },
-  { id: 'kokoro-browser', label: 'Kokoro Navegador' },
-  { id: 'sapi', label: 'SAPI Local' },
-  { id: 'azure', label: 'Azure BYOK' },
+const PROVIDERS: readonly { readonly id: ProviderId; readonly label: string; readonly localOnly?: boolean }[] = [
+  { id: 'piper', label: 'Piper Neural (Local Offline)', localOnly: true },
+  { id: 'piper-browser', label: 'Piper Navegador (PT-BR Web)' },
+  { id: 'azure', label: 'Azure F0 (Francisca / Antonio)' },
+  { id: 'sapi', label: 'SAPI Windows (Local)', localOnly: true },
+  { id: 'kokoro-browser', label: 'Kokoro Navegador (Inglês)' },
   { id: 'openai-compat', label: 'OpenAI / Kokoro API' },
-  { id: 'webspeech', label: 'Web Speech' },
+  { id: 'webspeech', label: 'Web Speech (Navegador)' },
 ];
 
 export function TopBar({
@@ -56,14 +55,15 @@ export function TopBar({
       <div className="topbar">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            <AudioWaveform size={18} />
+            <AudioWaveform size={20} />
           </div>
           <div>
             <h1 className="brand-title">
-              VoxStudio Local
-              <span className="version-pill">v2.1</span>
+              VoxStudio Local <span className="version-pill">v2.2</span>
             </h1>
-            <p className="brand-subtitle">Vozes neurais PT-BR + Leitor contínuo + Dicionário + MP3/WAV/SRT</p>
+            <p className="brand-subtitle">
+              {localBackendAvailable ? 'Modo Local Rápido · MP3/WAV' : 'Modo Web · MP3/WAV'}
+            </p>
           </div>
         </div>
 
@@ -78,10 +78,10 @@ export function TopBar({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onTabChange(tab.id)}
               >
-                {tab.id === 'studio' && <Mic size={14} aria-hidden="true" />}
-                {tab.id === 'reader' && <BookOpenText size={14} aria-hidden="true" />}
-                {tab.id === 'lexicon' && <BookOpen size={14} aria-hidden="true" />}
-                {tab.id === 'packs' && <PackageCheck size={14} aria-hidden="true" />}
+                {tab.id === 'studio' && <Mic size={16} aria-hidden="true" />}
+                {tab.id === 'reader' && <BookOpenText size={16} aria-hidden="true" />}
+                {tab.id === 'lexicon' && <BookOpen size={16} aria-hidden="true" />}
+                {tab.id === 'packs' && <PackageCheck size={16} aria-hidden="true" />}
                 <span>{tab.label}</span>
               </button>
             );
@@ -89,22 +89,40 @@ export function TopBar({
         </nav>
 
         <div className="topbar-actions">
-          <span
-            className="privacy-pill"
-            title="Zero scripts externos de rastreamento, zero anúncios"
-          >
-            <ShieldCheck size={14} aria-hidden="true" />
-            {localBackendAvailable ? '0 Trackers · Local' : 'Modo Web · Piper/Kokoro'}
-          </span>
+          <div className="provider-select-wrap">
+            <label htmlFor="topbar-provider-select" className="sr-only">
+              Motor de voz
+            </label>
+            <select
+              id="topbar-provider-select"
+              className="select-input provider-select"
+              value={provider}
+              onChange={(e) => onProviderChange(e.target.value as ProviderId)}
+              aria-label="Selecionar motor de voz"
+            >
+              {PROVIDERS.map((item) => {
+                const disabledLocal = Boolean(item.localOnly && !localBackendAvailable);
+                const disabledSapi = item.id === 'sapi' && !sapiAvailable;
+                const disabled = disabledLocal || disabledSapi;
+                return (
+                  <option key={item.id} value={item.id} disabled={disabled}>
+                    {item.label}
+                    {disabled ? ' (somente app local)' : ''}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
 
           <button
             type="button"
             className="icon-btn"
             onClick={onOpenSettings}
-            aria-label="Configurar provedores"
+            aria-label="Configurar provedores e chave Azure F0"
+            title="Configurar Azure F0 (Francisca/Antonio) e OpenAI/Kokoro API"
           >
-            <Settings2 size={15} aria-hidden="true" />
-            <span>Provedores</span>
+            <Settings2 size={16} aria-hidden="true" />
+            <span>Chaves / API</span>
           </button>
 
           <button
@@ -114,41 +132,10 @@ export function TopBar({
             aria-label={theme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
             title={theme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
           >
-            {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+            {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
           </button>
         </div>
       </div>
-
-      {(activeTab === 'studio' || activeTab === 'reader') && (
-        <div className="provider-strip">
-          <nav className="provider-segmented" aria-label="Provedor de síntese de voz">
-            {PROVIDERS.map((item) => {
-              const disabledLocal = !localBackendAvailable && (item.id === 'piper' || item.id === 'sapi');
-              const disabledSapi = item.id === 'sapi' && !sapiAvailable;
-              const disabled = disabledLocal || disabledSapi;
-              const active = provider === item.id;
-              const title = disabledLocal
-                ? 'Disponível no modo local (npm start). Na web, use Piper Navegador, Kokoro Navegador, Azure BYOK ou Web Speech.'
-                : disabledSapi
-                  ? 'SAPI disponível apenas em host Windows'
-                  : undefined;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`segmented-btn${active ? ' is-active' : ''}`}
-                  aria-pressed={active}
-                  disabled={disabled}
-                  title={title}
-                  onClick={() => onProviderChange(item.id)}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      )}
     </header>
   );
 }

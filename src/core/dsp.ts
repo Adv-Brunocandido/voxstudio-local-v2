@@ -60,7 +60,7 @@ export function timeStretchWsola(
   }
 
   const hopOut = winLen / 2;
-  const searchRadius = Math.max(16, Math.round(sampleRate * 0.006));
+  const searchRadius = Math.max(12, Math.round(sampleRate * 0.0045));
 
   const hann = new Float32Array(winLen);
   for (let i = 0; i < winLen; i += 1) {
@@ -101,8 +101,8 @@ export function timeStretchWsola(
         let dot = 0;
         let energyCand = 1e-9;
         let energyRef = 1e-9;
-        // Stride 2 speeds correlation computation 2x without losing peak lock
-        for (let k = 0; k < compareLen; k += 2) {
+        // Stride 4 cuts correlation work ~2x further while keeping pitch-period lock
+        for (let k = 0; k < compareLen; k += 4) {
           const a = samples[cand + k] ?? 0;
           const b = samples[naturalRefStart + k] ?? 0;
           dot += a * b;

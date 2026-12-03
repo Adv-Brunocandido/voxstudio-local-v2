@@ -1,5 +1,16 @@
-import { Download, Loader2, Play, RefreshCw, RotateCcw, Sliders, Volume2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  Check,
+  Download,
+  KeyRound,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Sliders,
+  Square,
+  Volume2,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { GenderFilter, Mp3Bitrate, ProviderId, VoiceOption } from '../core/types';
 
 interface VoiceSidebarProps {
@@ -10,19 +21,30 @@ interface VoiceSidebarProps {
   readonly pitchSemitones: number;
   readonly mp3Bitrate: Mp3Bitrate;
   readonly autoPlay: boolean;
+  readonly azureKeyConfigured: boolean;
   readonly loadingVoices: boolean;
   readonly previewingVoiceId: string | null;
   readonly installingVoiceId: string | null;
   readonly modelProgress: { readonly percent: number; readonly label: string } | null;
   readonly onSelectVoice: (voiceId: string) => void;
   readonly onPreviewVoice: (voice: VoiceOption) => void;
+  readonly onStopPreview: () => void;
   readonly onInstallVoice: (voiceId: string) => void;
   readonly onRefreshVoices: () => void;
   readonly onRateChange: (value: number) => void;
   readonly onPitchChange: (value: number) => void;
   readonly onMp3BitrateChange: (value: Mp3Bitrate) => void;
   readonly onAutoPlayChange: (checked: boolean) => void;
-  readonly onOpenPacksTab: () => void;
+  readonly onOpenSettings: () => void;
+}
+
+function localePriority(locale: string): number {
+  const low = locale.toLowerCase();
+  if (low === 'pt-br') return 0;
+  if (low === 'pt-pt') return 1;
+  if (low.startsWith('pt')) return 2;
+  if (low === 'en-us' || low === 'en-gb') return 3;
+  return 4;
 }
 
 export function VoiceSidebar({
@@ -33,19 +55,21 @@ export function VoiceSidebar({
   pitchSemitones,
   mp3Bitrate,
   autoPlay,
+  azureKeyConfigured,
   loadingVoices,
   previewingVoiceId,
   installingVoiceId,
   modelProgress,
   onSelectVoice,
   onPreviewVoice,
+  onStopPreview,
   onInstallVoice,
   onRefreshVoices,
   onRateChange,
   onPitchChange,
   onMp3BitrateChange,
   onAutoPlayChange,
-  onOpenPacksTab,
+  onOpenSettings,
 }: VoiceSidebarProps) {
   const [localeFilter, setLocaleFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
@@ -56,15 +80,34 @@ export function VoiceSidebar({
     for (const v of voices) {
       if (v.locale) unique.add(v.locale);
     }
-    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+    return Array.from(unique).sort(
+      (a, b) => localePriority(a) - localePriority(b) || a.localeCompare(b)
+    );
   }, [voices]);
+
+  // Reset incompatible locale filters whenever switching providers or catalogs
+  useEffect(() => {
+    setLocaleFilter('all');
+    setSearchQuery('');
+  }, [provider]);
+
+  useEffect(() => {
+    if (localeFilter !== 'all' && availableLocales.length > 0 && !availableLocales.includes(localeFilter)) {
+      setLocaleFilter('all');
+    }
+  }, [localeFilter, availableLocales]);
 
   const filteredVoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return voices.filter((v) => {
       if (localeFilter !== 'all' && v.locale !== localeFilter) return false;
       if (genderFilter !== 'all' && v.gender !== genderFilter) return false;
-      if (q && !v.name.toLowerCase().includes(q) && !v.locale.toLowerCase().includes(q) && !v.id.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !v.name.toLowerCase().includes(q) &&
+        !v.locale.toLowerCase().includes(q) &&
+        !v.id.toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -77,8 +120,8 @@ export function VoiceSidebar({
     <aside className="panel sidebar-stack" aria-label="Configurações de voz">
       <div className="panel-header">
         <h2 className="panel-title">
-          <Volume2 size={15} aria-hidden="true" />
-          Catálogo de Vozes
+          <Volume2 size={16} aria-hidden="true" />
+          Vozes ({filteredVoices.length})
         </h2>
         <button
           type="button"
@@ -88,105 +131,79 @@ export function VoiceSidebar({
           aria-label="Atualizar lista de vozes"
           title="Atualizar lista de vozes"
         >
-          <RefreshCw size={13} aria-hidden="true" />
+          <RefreshCw size={14} aria-hidden="true" />
         </button>
       </div>
 
-      {provider === 'piper' && (
-        <div className="info-box">
-          <strong>Piper Neural Offline:</strong> catálogo oficial completo ({voices.length} vozes gratuitas). Todas as vozes{' '}
-          <strong>PT-BR/PT-PT</strong> rodam offline na sua máquina.{' '}
-          <button type="button" className="inline-link-btn" onClick={onOpenPacksTab}>
-            Gerenciar Pacotes de Voz
+      {provider === 'azure' && !azureKeyConfigured && (
+        <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={onOpenSettings}>
+          <KeyRound size={15} aria-hidden="true" />
+          Configurar Azure F0 (Francisca e Antonio)
+        </button>
+      )}
+
+      {modelProgress && (
+        <div className="info-box" style={{ margin: 0 }}>
+          <div className="tabular" style={{ marginBottom: 4 }}>{modelProgress.label}</div>
+          <div className="progress-track" aria-hidden="true">
+            <div className="progress-fill" style={{ width: `${modelProgress.percent}%` }} />
+          </div>
+        </div>
+      )}
+
+      <div className="grid-2">
+        <div className="field-group">
+          <label className="field-label" htmlFor="voice-locale-select">
+            Idioma
+          </label>
+          <select
+            id="voice-locale-select"
+            className="select-input"
+            value={localeFilter}
+            onChange={(e) => setLocaleFilter(e.target.value)}
+          >
+            <option value="all">Todos ({voices.length})</option>
+            {availableLocales.map((loc) => (
+              <option key={loc} value={loc}>
+                {loc}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor="voice-search-input">
+            Buscar
+          </label>
+          <input
+            id="voice-search-input"
+            type="search"
+            className="text-input"
+            placeholder="Faber, Francisca..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="gender-group" role="group" aria-label="Filtro de gênero da voz">
+        {(
+          [
+            { id: 'all', label: 'Todos' },
+            { id: 'Male', label: 'Masculino' },
+            { id: 'Female', label: 'Feminino' },
+          ] as const
+        ).map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            className={`gender-btn${genderFilter === opt.id ? ' is-active' : ''}`}
+            aria-pressed={genderFilter === opt.id}
+            onClick={() => setGenderFilter(opt.id)}
+          >
+            {opt.label}
           </button>
-        </div>
-      )}
-
-      {provider === 'piper-browser' && (
-        <div className="info-box">
-          <strong>Piper VITS no Navegador (PT-BR):</strong> síntese neural privada com voz{' '}
-          <strong>Faber (PT-BR)</strong>, Edresson e Tugão direto no navegador (cache local OPFS, sem servidor).
-          {modelProgress && (
-            <div style={{ marginTop: 6 }}>
-              <div className="tabular">{modelProgress.label}</div>
-              <div className="progress-track" aria-hidden="true">
-                <div className="progress-fill" style={{ width: `${modelProgress.percent}%` }} />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {provider === 'kokoro-browser' && (
-        <div className="info-box">
-          <strong>Kokoro-82M no Navegador (Inglês):</strong> síntese neural client-side via WebGPU/WASM (~86 MB em cache na 1ª execução, runtime ORT local). Para PT-BR, use{' '}
-          <strong>Piper Neural</strong> ou <strong>Piper Navegador</strong>.
-          {modelProgress && (
-            <div style={{ marginTop: 6 }}>
-              <div className="tabular">{modelProgress.label}</div>
-              <div className="progress-track" aria-hidden="true">
-                <div className="progress-fill" style={{ width: `${modelProgress.percent}%` }} />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="field-group">
-        <label className="field-label" htmlFor="voice-locale-select">
-          Idioma
-          <span className="tabular">{filteredVoices.length} disponíveis</span>
-        </label>
-        <select
-          id="voice-locale-select"
-          className="select-input"
-          value={localeFilter}
-          onChange={(e) => setLocaleFilter(e.target.value)}
-        >
-          <option value="all">Todos os idiomas ({voices.length})</option>
-          {availableLocales.map((loc) => (
-            <option key={loc} value={loc}>
-              {loc}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="field-group">
-        <span className="field-label">Gênero</span>
-        <div className="gender-group" role="group" aria-label="Filtro de gênero da voz">
-          {(
-            [
-              { id: 'all', label: 'Todos' },
-              { id: 'Male', label: 'Masculino' },
-              { id: 'Female', label: 'Feminino' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`gender-btn${genderFilter === opt.id ? ' is-active' : ''}`}
-              aria-pressed={genderFilter === opt.id}
-              onClick={() => setGenderFilter(opt.id)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="field-group">
-        <label className="field-label" htmlFor="voice-search-input">
-          Pesquisar voz
-        </label>
-        <input
-          id="voice-search-input"
-          type="search"
-          className="text-input"
-          placeholder="Ex.: Faber, Cadu, Francisca, Heart..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
+        ))}
       </div>
 
       <div className="voice-list" role="listbox" aria-label="Lista de vozes disponíveis">
@@ -217,7 +234,11 @@ export function VoiceSidebar({
                   <span className="voice-meta">
                     {voice.locale} ·{' '}
                     {voice.gender === 'Female' ? 'Feminino' : voice.gender === 'Male' ? 'Masculino' : 'Neutro'}
-                    {voice.recommended && <span className="badge-recommended">Recomendada</span>}
+                    {isSelected && (
+                      <span className="badge-selected">
+                        <Check size={10} aria-hidden="true" /> Selecionado
+                      </span>
+                    )}
                   </span>
                 </button>
 
@@ -229,19 +250,28 @@ export function VoiceSidebar({
                     onClick={() => onInstallVoice(voice.id)}
                     aria-label={`Instalar voz ${voice.name}`}
                   >
-                    {isInstalling ? <Loader2 size={11} aria-hidden="true" /> : <Download size={11} aria-hidden="true" />}
-                    {isInstalling ? 'Baixando...' : `Instalar (${voice.sizeMb ?? 60} MB)`}
+                    {isInstalling ? <Loader2 size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
+                    {isInstalling ? 'Baixando...' : 'Baixar'}
+                  </button>
+                ) : isPreviewing ? (
+                  <button
+                    type="button"
+                    className="voice-test-btn is-playing"
+                    onClick={onStopPreview}
+                    aria-label={`Parar amostra da voz ${voice.name}`}
+                  >
+                    <Square size={12} aria-hidden="true" />
+                    Parar
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="voice-test-btn"
-                    disabled={previewingVoiceId !== null}
                     onClick={() => onPreviewVoice(voice)}
                     aria-label={`Testar voz ${voice.name}`}
                   >
-                    <Play size={11} aria-hidden="true" />
-                    {isPreviewing ? '...' : 'Testar'}
+                    <Play size={12} aria-hidden="true" />
+                    Ouvir
                   </button>
                 )}
               </div>
@@ -255,20 +285,19 @@ export function VoiceSidebar({
       <div className="panel-header" style={{ marginBottom: 0 }}>
         <h2 className="panel-title">
           <Sliders size={15} aria-hidden="true" />
-          Prosódia e Saída MP3
+          Velocidade, Tom &amp; MP3
         </h2>
         {(ratePercent !== 0 || pitchSemitones !== 0) && (
           <button
             type="button"
             className="chip-btn"
-            style={{ height: 24, fontSize: 11 }}
+            style={{ height: 26, fontSize: 12 }}
             onClick={() => {
               onRateChange(0);
               onPitchChange(0);
             }}
-            title="Restaurar velocidade 1.0x e tom 0 st"
           >
-            <RotateCcw size={11} aria-hidden="true" />
+            <RotateCcw size={12} aria-hidden="true" />
             Zerar
           </button>
         )}
@@ -295,7 +324,7 @@ export function VoiceSidebar({
 
       <div className="range-row">
         <label className="field-label" htmlFor="pitch-range">
-          Tom (Pitch universal)
+          Tom (Pitch)
           <span className="tabular">
             {pitchSemitones > 0 ? `+${pitchSemitones} st` : `${pitchSemitones} st`}
           </span>
@@ -310,9 +339,6 @@ export function VoiceSidebar({
           value={pitchSemitones}
           onChange={(e) => onPitchChange(Number(e.target.value))}
         />
-        <p className="muted-note" style={{ margin: 0 }}>
-          Funciona em todos os provedores (DSP WSOLA / SSML nativo).
-        </p>
       </div>
 
       <div className="field-group">

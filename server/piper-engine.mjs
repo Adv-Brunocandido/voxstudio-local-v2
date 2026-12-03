@@ -2,13 +2,16 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   PIPER_HF_BASE,
   findCatalogVoice,
   findCatalogVoiceAsync,
   getFullPiperCatalog,
 } from './piper-catalog.mjs';
+
+const WORKER_SCRIPT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'piper-worker.py');
 
 export function getPiperDataDir() {
   if (process.platform === 'win32') {
@@ -383,6 +386,151 @@ export function parseWavDurationMs(wavBuffer) {
   return null;
 }
 
+let workerProcess = null;
+let workerReadyPromise = null;
+let workerNextReqId = 1;
+let workerStdoutBuffer = '';
+const workerPending = new Map();
+
+function resetWorkerState(reason) {
+  for (const [, job] of workerPending) {
+    job.reject(new Error(reason));
+  }
+  workerPending.clear();
+  workerStdoutBuffer = '';
+  workerProcess = null;
+  workerReadyPromise = null;
+}
+
+function ensureWarmPiperWorker() {
+  const pyExe = getVenvPythonPath();
+  if (!fsSync.existsSync(pyExe) || !fsSync.existsSync(WORKER_SCRIPT_PATH)) {
+    return null;
+  }
+  if (workerReadyPromise && workerProcess && !workerProcess.killed) {
+    return workerReadyPromise;
+  }
+
+  workerReadyPromise = new Promise((resolve, reject) => {
+    const child = spawn(pyExe, ['-u', WORKER_SCRIPT_PATH], {
+      cwd: path.dirname(pyExe),
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    workerProcess = child;
+    workerStdoutBuffer = '';
+    let settled = false;
+
+    const readyTimer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('Timeout iniciando worker Piper'));
+      }
+    }, 15000);
+
+    child.stdout.on('data', (chunk) => {
+      workerStdoutBuffer += chunk.toString('utf8');
+      let nlIdx;
+      while ((nlIdx = workerStdoutBuffer.indexOf('\n')) !== -1) {
+        const line = workerStdoutBuffer.slice(0, nlIdx).trim();
+        workerStdoutBuffer = workerStdoutBuffer.slice(nlIdx + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.ready && !settled) {
+            settled = true;
+            clearTimeout(readyTimer);
+            resolve(child);
+            continue;
+          }
+          if (msg.id !== undefined && msg.id !== null) {
+            const job = workerPending.get(msg.id);
+            if (job) {
+              workerPending.delete(msg.id);
+              if (msg.ok) job.resolve();
+              else job.reject(new Error(msg.error || 'Erro no worker Piper'));
+            }
+          }
+        } catch {
+          // Ignore non-JSON log lines
+        }
+      }
+    });
+
+    child.on('error', (err) => {
+      clearTimeout(readyTimer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+      resetWorkerState(err.message);
+    });
+
+    child.on('exit', (code) => {
+      clearTimeout(readyTimer);
+      if (!settled) {
+        settled = true;
+        reject(new Error(`Worker Piper encerrou (${code ?? 'exit'})`));
+      }
+      resetWorkerState(`Worker Piper encerrou (${code ?? 'exit'})`);
+    });
+  });
+
+  return workerReadyPromise;
+}
+
+async function synthesizeViaWarmWorker(payload, signal) {
+  const ready = ensureWarmPiperWorker();
+  if (!ready) return false;
+  const child = await ready;
+  if (!child.stdin || child.killed) return false;
+
+  const id = workerNextReqId++;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      workerPending.delete(id);
+      reject(new Error('Timeout na síntese Piper'));
+    }, 90000);
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      workerPending.delete(id);
+      reject(Object.assign(new Error('Síntese cancelada'), { name: 'AbortError' }));
+    };
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    workerPending.set(id, {
+      resolve: () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      },
+      reject: (err) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    });
+
+    child.stdin.write(`${JSON.stringify({ id, ...payload })}\n`, 'utf8');
+  });
+  return true;
+}
+
+export function shutdownPiperWorker() {
+  if (workerProcess && !workerProcess.killed) {
+    workerProcess.kill();
+  }
+  resetWorkerState('Worker finalizado');
+}
+
 export async function synthesizePiper({ text, voiceId, ratePercent = 0, speaker, signal }) {
   const cleanText = typeof text === 'string' ? text.trim() : '';
   if (!cleanText) {
@@ -411,44 +559,68 @@ export async function synthesizePiper({ text, voiceId, ratePercent = 0, speaker,
   const clampedRate = Math.max(-50, Math.min(100, Number.isFinite(ratePercent) ? ratePercent : 0));
   const lengthScale = Math.max(0.45, Math.min(2.0, 1 / (1 + clampedRate / 100)));
 
-  const args = [
-    '--model',
-    resolved.modelPath,
-    '--config',
-    resolved.configPath,
-    '--output-file',
-  ];
-
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'voxstudio-piper-'));
   const wavPath = path.join(tmpDir, 'out.wav');
-  args.push(wavPath, '--length-scale', lengthScale.toFixed(2));
-  if (typeof speaker === 'number' && Number.isInteger(speaker) && speaker >= 0) {
-    args.push('--speaker', String(speaker));
-  }
 
   try {
-    await new Promise((resolve, reject) => {
-      const child = execFile(
-        piperExe,
-        args,
+    let usedWarm = false;
+    try {
+      usedWarm = await synthesizeViaWarmWorker(
         {
-          cwd: path.dirname(piperExe),
-          env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
-          timeout: 90000,
-          maxBuffer: 2 * 1024 * 1024,
-          windowsHide: true,
-          ...(signal ? { signal } : {}),
+          text: cleanText,
+          modelPath: resolved.modelPath,
+          configPath: resolved.configPath,
+          wavPath,
+          lengthScale: Number(lengthScale.toFixed(2)),
+          speaker: typeof speaker === 'number' && Number.isInteger(speaker) && speaker >= 0 ? speaker : null,
         },
-        (err, _stdout, stderr) => {
-          if (err) {
-            reject(new Error(stderr?.trim() || err.message));
-            return;
-          }
-          resolve();
-        }
+        signal
       );
-      child.stdin?.end(`${cleanText}\n`, 'utf8');
-    });
+    } catch (err) {
+      if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') {
+        throw err;
+      }
+      usedWarm = false;
+    }
+
+    if (!usedWarm) {
+      const args = [
+        '--model',
+        resolved.modelPath,
+        '--config',
+        resolved.configPath,
+        '--output-file',
+        wavPath,
+        '--length-scale',
+        lengthScale.toFixed(2),
+      ];
+      if (typeof speaker === 'number' && Number.isInteger(speaker) && speaker >= 0) {
+        args.push('--speaker', String(speaker));
+      }
+
+      await new Promise((resolve, reject) => {
+        const child = execFile(
+          piperExe,
+          args,
+          {
+            cwd: path.dirname(piperExe),
+            env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+            timeout: 90000,
+            maxBuffer: 2 * 1024 * 1024,
+            windowsHide: true,
+            ...(signal ? { signal } : {}),
+          },
+          (err, _stdout, stderr) => {
+            if (err) {
+              reject(new Error(stderr?.trim() || err.message));
+              return;
+            }
+            resolve();
+          }
+        );
+        child.stdin?.end(`${cleanText}\n`, 'utf8');
+      });
+    }
 
     const wavBuffer = await fs.readFile(wavPath);
     return {
