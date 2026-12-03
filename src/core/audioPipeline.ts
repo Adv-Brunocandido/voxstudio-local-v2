@@ -5,8 +5,13 @@ import {
   synthesizePiper,
   synthesizeSapi,
 } from './apiClient';
+import { applyProsodyDsp } from './dsp';
 import { synthesizeKokoroBrowser } from './kokoroBrowser';
+import { preprocessSpeechText } from './legalNormalizer';
+import type { LexiconEntry } from './lexicon';
+import { encodeMp3Blob } from './mp3Encoder';
 import { parseScriptSegments } from './pauseParser';
+import { synthesizePiperBrowser } from './piperBrowser';
 import { formatSrt, formatVtt, groupWordBoundariesToCues } from './subtitleGenerator';
 import { chunkSpeechText } from './textCleaner';
 import type {
@@ -16,7 +21,7 @@ import type {
   SubtitleCue,
   WordBoundary,
 } from './types';
-import { estimateWordBoundaries, spliceAudioSegments } from './wavEncoder';
+import { encodePcm16Wav, estimateWordBoundaries, spliceAudioSegments } from './wavEncoder';
 
 export interface PipelineProgress {
   readonly completedSegments: number;
@@ -28,6 +33,8 @@ export interface PipelineProgress {
 export interface AssembledAudioResult {
   readonly wavBlob: Blob;
   readonly wavUrl: string;
+  readonly mp3Blob: Blob;
+  readonly mp3Url: string;
   readonly durationMs: number;
   readonly srt: string;
   readonly vtt: string;
@@ -68,7 +75,27 @@ export async function decodeBlobToMono(blob: Blob): Promise<{ samples: Float32Ar
   return { samples: mixed, sampleRate: audioBuffer.sampleRate };
 }
 
-async function synthesizeSpeechChunk(
+function scaleWordBoundaries(
+  boundaries: readonly WordBoundary[],
+  originalDurationMs: number,
+  newDurationMs: number
+): WordBoundary[] {
+  if (boundaries.length === 0 || originalDurationMs <= 0 || newDurationMs <= 0) {
+    return [...boundaries];
+  }
+  const factor = newDurationMs / originalDurationMs;
+  if (Math.abs(factor - 1) < 0.01) {
+    return [...boundaries];
+  }
+  return boundaries.map((wb) => ({
+    text: wb.text,
+    offsetMs: Math.round(wb.offsetMs * factor),
+    durationMs: Math.max(40, Math.round(wb.durationMs * factor)),
+  }));
+}
+
+/** Synthesizes one speech chunk with universal DSP pitch/speed applied. */
+export async function synthesizeProcessedChunk(
   provider: ProviderId,
   text: string,
   voiceId: string,
@@ -81,39 +108,42 @@ async function synthesizeSpeechChunk(
   readonly sampleRate: number;
   readonly wordBoundaries: readonly WordBoundary[];
 }> {
+  const tempoFactor = Math.max(0.5, Math.min(2.0, Number((1 + settings.ratePercent / 100).toFixed(2))));
+  const semitones = Math.max(-12, Math.min(12, settings.pitchSemitones));
+
+  let rawSamples: Float32Array;
+  let sampleRate: number;
+  let rawBoundaries: readonly WordBoundary[] = [];
+  let applyTempoDsp = false;
+  let applyPitchDsp = true;
+
   if (provider === 'piper') {
     const res = await synthesizePiper({ text, voice: voiceId, ratePercent: settings.ratePercent }, signal);
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
-    const segmentDurationMs = Math.round((decoded.samples.length / decoded.sampleRate) * 1000);
-    return {
-      ...decoded,
-      wordBoundaries: estimateWordBoundaries(text, segmentDurationMs),
-    };
-  }
-
-  if (provider === 'kokoro-browser') {
-    const speed = Number((1 + settings.ratePercent / 100).toFixed(2));
-    const blob = await synthesizeKokoroBrowser(text, voiceId || 'pf_dora', speed, onModelProgress);
+    rawSamples = decoded.samples;
+    sampleRate = decoded.sampleRate;
+  } else if (provider === 'piper-browser') {
+    const blob = await synthesizePiperBrowser(text, voiceId || 'pt_BR-faber-medium', onModelProgress);
     const decoded = await decodeBlobToMono(blob);
-    const segmentDurationMs = Math.round((decoded.samples.length / decoded.sampleRate) * 1000);
-    return {
-      ...decoded,
-      wordBoundaries: estimateWordBoundaries(text, segmentDurationMs),
-    };
-  }
-
-  if (provider === 'sapi') {
-    const res = await synthesizeSapi({ text, voice: voiceId, ratePercent: settings.ratePercent }, signal);
+    rawSamples = decoded.samples;
+    sampleRate = decoded.sampleRate;
+    applyTempoDsp = true;
+  } else if (provider === 'kokoro-browser') {
+    const blob = await synthesizeKokoroBrowser(text, voiceId || 'af_heart', tempoFactor, onModelProgress);
+    const decoded = await decodeBlobToMono(blob);
+    rawSamples = decoded.samples;
+    sampleRate = decoded.sampleRate;
+  } else if (provider === 'sapi') {
+    // Synthesize SAPI at natural rate (0) and apply high-precision WSOLA speed + pitch
+    const res = await synthesizeSapi({ text, voice: voiceId, ratePercent: 0 }, signal);
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
-    const segmentDurationMs = Math.round((decoded.samples.length / decoded.sampleRate) * 1000);
-    const wordBoundaries =
-      res.wordBoundaries.length > 0 ? res.wordBoundaries : estimateWordBoundaries(text, segmentDurationMs);
-    return { ...decoded, wordBoundaries };
-  }
-
-  if (provider === 'azure') {
+    rawSamples = decoded.samples;
+    sampleRate = decoded.sampleRate;
+    rawBoundaries = res.wordBoundaries;
+    applyTempoDsp = true;
+  } else if (provider === 'azure') {
     if (!settings.azure.key.trim()) {
       throw new Error('Configure sua chave Azure Speech nas configurações do provedor (BYOK).');
     }
@@ -124,22 +154,17 @@ async function synthesizeSpeechChunk(
         text,
         voice: voiceId || 'pt-BR-FranciscaNeural',
         ratePercent: settings.ratePercent,
-        pitchPercent: settings.pitchPercent,
+        pitchSemitones: settings.pitchSemitones,
       },
       signal,
       localBackendAvailable
     );
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
-    const segmentDurationMs = Math.round((decoded.samples.length / decoded.sampleRate) * 1000);
-    return {
-      ...decoded,
-      wordBoundaries: estimateWordBoundaries(text, segmentDurationMs),
-    };
-  }
-
-  if (provider === 'openai-compat') {
-    const speed = Number((1 + settings.ratePercent / 100).toFixed(2));
+    rawSamples = decoded.samples;
+    sampleRate = decoded.sampleRate;
+    applyPitchDsp = false;
+  } else if (provider === 'openai-compat') {
     const res = await synthesizeOpenAiCompat(
       {
         baseUrl: settings.openaiCompat.baseUrl,
@@ -147,26 +172,66 @@ async function synthesizeSpeechChunk(
         model: settings.openaiCompat.model,
         voice: voiceId || settings.openaiCompat.voice,
         text,
-        speed: Math.max(0.5, Math.min(2.0, speed)),
+        speed: tempoFactor,
       },
       signal,
       localBackendAvailable
     );
     const blob = base64ToBlob(res.audioBase64, res.mimeType);
     const decoded = await decodeBlobToMono(blob);
-    const segmentDurationMs = Math.round((decoded.samples.length / decoded.sampleRate) * 1000);
-    return {
-      ...decoded,
-      wordBoundaries: estimateWordBoundaries(text, segmentDurationMs),
-    };
+    rawSamples = decoded.samples;
+    sampleRate = decoded.sampleRate;
+  } else {
+    throw new Error('O provedor Web Speech reproduz diretamente no navegador e não gera arquivo WAV/MP3.');
   }
 
-  throw new Error('O provedor Web Speech reproduz diretamente no navegador e não gera arquivo WAV.');
+  const rawDurationMs = Math.round((rawSamples.length / sampleRate) * 1000);
+  const processedSamples = applyProsodyDsp(rawSamples, sampleRate, {
+    tempo: applyTempoDsp ? tempoFactor : 1.0,
+    semitones: applyPitchDsp ? semitones : 0,
+  });
+
+  const processedDurationMs = Math.round((processedSamples.length / sampleRate) * 1000);
+  const wordBoundaries =
+    rawBoundaries.length > 0
+      ? scaleWordBoundaries(rawBoundaries, rawDurationMs, processedDurationMs)
+      : estimateWordBoundaries(text, processedDurationMs);
+
+  return {
+    samples: processedSamples,
+    sampleRate,
+    wordBoundaries,
+  };
+}
+
+/** Convenience helper for voice preview with active DSP pitch/speed. */
+export async function synthesizePreviewBlob(
+  provider: ProviderId,
+  text: string,
+  voiceId: string,
+  settings: StudioSettings,
+  signal: AbortSignal,
+  localBackendAvailable: boolean,
+  lexiconEntries: readonly LexiconEntry[],
+  onModelProgress?: (percent: number, label: string) => void
+): Promise<Blob> {
+  const expanded = preprocessSpeechText(text, lexiconEntries, settings.legalNormalize);
+  const chunk = await synthesizeProcessedChunk(
+    provider,
+    expanded,
+    voiceId,
+    settings,
+    signal,
+    localBackendAvailable,
+    onModelProgress
+  );
+  return new Blob([encodePcm16Wav(chunk.samples, chunk.sampleRate)], { type: 'audio/wav' });
 }
 
 /**
- * Synthesizes all speech blocks (with automatic abbreviation-safe chunking),
- * inserts exact silence buffers for `[pausa:...]` tags, and outputs WAV + SRT + VTT.
+ * Applies legal normalization + pronunciation lexicon (preserving pause tags),
+ * synthesizes all speech chunks with universal pitch/speed DSP, splices silence,
+ * and exports WAV, MP3, SRT, and WebVTT.
  */
 export async function assembleFinalAudio(
   script: string,
@@ -175,9 +240,11 @@ export async function assembleFinalAudio(
   settings: StudioSettings,
   signal: AbortSignal,
   onProgress?: (progress: PipelineProgress) => void,
-  localBackendAvailable = true
+  localBackendAvailable = true,
+  lexiconEntries: readonly LexiconEntry[] = []
 ): Promise<AssembledAudioResult> {
-  const rawSegments = parseScriptSegments(script);
+  const normalizedScript = preprocessSpeechText(script, lexiconEntries, settings.legalNormalize);
+  const rawSegments = parseScriptSegments(normalizedScript);
   const expandedTasks: Array<{ type: 'speech'; text: string } | { type: 'silence'; durationMs: number }> = [];
 
   for (const seg of rawSegments) {
@@ -185,7 +252,7 @@ export async function assembleFinalAudio(
       expandedTasks.push(seg);
       continue;
     }
-    const maxChunk = provider === 'kokoro-browser' ? 420 : 650;
+    const maxChunk = provider === 'kokoro-browser' || provider === 'piper-browser' ? 420 : 650;
     const chunks = chunkSpeechText(seg.text, maxChunk);
     for (let idx = 0; idx < chunks.length; idx += 1) {
       const chunk = chunks[idx];
@@ -223,7 +290,7 @@ export async function assembleFinalAudio(
       label: `Sintetizando segmento ${completedSpeech + 1} de ${speechTotal}...`,
     });
 
-    const synth = await synthesizeSpeechChunk(
+    const synth = await synthesizeProcessedChunk(
       provider,
       task.text,
       voiceId,
@@ -263,6 +330,16 @@ export async function assembleFinalAudio(
   const spliced = spliceAudioSegments(spliceInputs, targetSampleRate);
   const wavBlob = new Blob([spliced.wavBuffer], { type: 'audio/wav' });
   const wavUrl = URL.createObjectURL(wavBlob);
+
+  onProgress?.({
+    completedSegments: speechTotal,
+    totalSegments: speechTotal,
+    label: `Codificando MP3 (${settings.mp3Bitrate} kbps)...`,
+  });
+
+  const mp3Blob = encodeMp3Blob(spliced.samples, spliced.sampleRate, settings.mp3Bitrate);
+  const mp3Url = URL.createObjectURL(mp3Blob);
+
   const cues = groupWordBoundariesToCues(spliced.wordBoundaries);
   const srt = formatSrt(cues);
   const vtt = formatVtt(cues);
@@ -270,6 +347,8 @@ export async function assembleFinalAudio(
   return {
     wavBlob,
     wavUrl,
+    mp3Blob,
+    mp3Url,
     durationMs: spliced.durationMs,
     srt,
     vtt,

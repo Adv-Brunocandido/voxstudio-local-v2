@@ -66,18 +66,63 @@ button:disabled {
 }
 
 /* Top Bar */
-.topbar {
-  height: var(--topbar-h);
+.topbar-wrap {
   position: sticky;
   top: 0;
   z-index: 30;
   background-color: var(--surface-raised);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0 var(--space-5);
+}
+
+.topbar {
+  min-height: var(--topbar-h);
+  padding: 8px var(--space-5);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.app-tabs-bar {
+  display: flex;
+  align-items: center;
+  background-color: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  gap: 2px;
+}
+
+.app-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.app-tab-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background-color: var(--surface-overlay);
+}
+
+.app-tab-btn.is-active {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.provider-strip {
+  padding: 6px var(--space-5) 8px;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--surface-base);
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
 }
 
 .brand {
@@ -819,6 +864,238 @@ button:disabled {
   border: 0;
 }
 
+.inline-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  font-size: inherit;
+}
+
+.page-container {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--space-5);
+}
+
+.subview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Lexicon View */
+.lexicon-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lexicon-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.lexicon-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.lexicon-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) 20px minmax(180px, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-inset);
+}
+
+.lexicon-row.is-disabled {
+  opacity: 0.52;
+}
+
+.lexicon-term {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.lexicon-arrow {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.lexicon-rep {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+/* Voice Packs View */
+.packs-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.packs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-3);
+}
+
+.pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-inset);
+}
+
+.pack-card.is-installed {
+  border-color: var(--accent-border);
+  background-color: var(--accent-muted);
+}
+
+.pack-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pack-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Reader View */
+.reader-grid {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.reader-library {
+  display: flex;
+  flex-direction: column;
+}
+
+.reader-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-inset);
+}
+
+.reader-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.reader-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.resume-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-border);
+  background-color: var(--accent-muted);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.reader-prosody-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: 10px;
+}
+
+.bookmark-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.reader-blocks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.reader-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-inset);
+  text-align: left;
+}
+
+.reader-block:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-overlay);
+}
+
+.reader-block.is-active {
+  border-color: var(--accent-border);
+  background-color: var(--accent-muted);
+}
+
+.reader-block-num {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.reader-block-text {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
 @media (max-width: 960px) {
   .topbar {
     height: auto;
@@ -826,13 +1103,22 @@ button:disabled {
     padding: var(--space-3) var(--space-4);
   }
 
-  .workspace-grid {
+  .workspace-grid,
+  .reader-grid {
     grid-template-columns: 1fr;
     padding: var(--space-4);
   }
 
+  .packs-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .lexicon-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
   .provider-segmented {
-    order: 3;
     width: 100%;
     overflow-x: auto;
   }

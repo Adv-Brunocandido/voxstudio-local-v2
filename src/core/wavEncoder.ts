@@ -119,6 +119,8 @@ export function spliceAudioSegments(
   segments: readonly SpliceInputSegment[],
   targetSampleRate = 24000
 ): {
+  readonly samples: Float32Array;
+  readonly sampleRate: number;
   readonly wavBuffer: ArrayBuffer;
   readonly durationMs: number;
   readonly wordBoundaries: readonly WordBoundary[];
@@ -163,6 +165,8 @@ export function spliceAudioSegments(
   }
 
   return {
+    samples: combined,
+    sampleRate: targetSampleRate,
     wavBuffer: encodePcm16Wav(combined, targetSampleRate),
     durationMs: Math.round((totalSamples / targetSampleRate) * 1000),
     wordBoundaries: mergedBoundaries,

@@ -5,9 +5,11 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
+  getInstallProgress,
   installPiperVoice,
   listPiperVoices,
   parseWavDurationMs,
+  removePiperVoice,
   synthesizePiper,
 } from './piper-engine.mjs';
 
@@ -48,7 +50,7 @@ function applySecurityHeaders(res, isStatic = false) {
   if (isStatic) {
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' blob: https://huggingface.co https://*.hf.co https://cdn.jsdelivr.net; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' blob: https://huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     );
   }
 }
@@ -249,6 +251,10 @@ async function handleAzureSynthesize(body) {
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   const voice = typeof body.voice === 'string' ? body.voice.trim() : '';
   const ratePercent = typeof body.ratePercent === 'number' && Number.isFinite(body.ratePercent) ? body.ratePercent : 0;
+  const pitchSemitones =
+    typeof body.pitchSemitones === 'number' && Number.isFinite(body.pitchSemitones)
+      ? Math.max(-12, Math.min(12, body.pitchSemitones))
+      : null;
   const pitchPercent = typeof body.pitchPercent === 'number' && Number.isFinite(body.pitchPercent) ? body.pitchPercent : 0;
   const format = typeof body.format === 'string' ? body.format : 'riff-24khz-16bit-mono-pcm';
 
@@ -258,7 +264,10 @@ async function handleAzureSynthesize(body) {
 
   const locale = inferLocaleFromVoiceName(voice);
   const rateStr = `${ratePercent >= 0 ? '+' : ''}${Math.round(ratePercent)}%`;
-  const pitchStr = `${pitchPercent >= 0 ? '+' : ''}${Math.round(pitchPercent)}%`;
+  const pitchStr =
+    pitchSemitones !== null
+      ? `${pitchSemitones >= 0 ? '+' : ''}${pitchSemitones}st`
+      : `${pitchPercent >= 0 ? '+' : ''}${Math.round(pitchPercent)}%`;
   const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${escapeXml(locale)}'><voice name='${escapeXml(voice)}'><prosody rate='${rateStr}' pitch='${pitchStr}'>${escapeXml(text)}</prosody></voice></speak>`;
 
   const upstream = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
@@ -317,17 +326,28 @@ async function handleOpenAiCompatSynthesize(body) {
     headers['Authorization'] = `Bearer ${apiKey}`;
   }
 
-  const upstream = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      input: text,
-      voice,
-      speed,
-      response_format: responseFormat,
-    }),
-  });
+  let upstream;
+  try {
+    upstream = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        input: text,
+        voice,
+        speed,
+        response_format: responseFormat,
+      }),
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw Object.assign(
+      new Error(
+        `Não foi possível conectar a ${baseUrlRaw}. Inicie seu servidor Kokoro-FastAPI local (porta 8880) ou clique em Provedores para configurar outra URL/API. (${detail})`
+      ),
+      { statusCode: 502 }
+    );
+  }
 
   if (!upstream.ok) {
     const errText = await upstream.text().catch(() => '');
@@ -391,7 +411,7 @@ const server = http.createServer(async (req, res) => {
       const installedCount = piperState.voices.filter((v) => v.installed).length;
       sendJson(res, 200, {
         ok: true,
-        version: '2.0.0',
+        version: '2.1.0',
         engine: 'voxstudio-local-v2',
         platform: process.platform,
         sapiAvailable: process.platform === 'win32',
@@ -401,9 +421,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'GET' && pathname === '/api/piper/voices') {
-      const piperState = await listPiperVoices();
+    if (req.method === 'GET' && (pathname === '/api/piper/voices' || pathname === '/api/piper/catalog')) {
+      const refresh = url.searchParams.get('refresh') === '1';
+      const piperState = await listPiperVoices({ refresh });
       sendJson(res, 200, { ok: true, ...piperState });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/piper/install-status') {
+      sendJson(res, 200, { ok: true, active: getInstallProgress() });
       return;
     }
 
@@ -420,6 +446,19 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'POST' && pathname === '/api/piper/remove') {
+      const body = await readJsonBody(req);
+      const voiceId = typeof body.voiceId === 'string' ? body.voiceId.trim() : '';
+      if (!voiceId) {
+        sendError(res, 400, 'voiceId is required.');
+        return;
+      }
+      const removal = await removePiperVoice(voiceId);
+      const piperState = await listPiperVoices();
+      sendJson(res, 200, { ok: true, ...removal, ...piperState });
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/api/piper/synthesize') {
       const body = await readJsonBody(req);
       const ac = new AbortController();
@@ -432,6 +471,7 @@ const server = http.createServer(async (req, res) => {
           text: body.text,
           voiceId: typeof body.voice === 'string' ? body.voice.trim() : 'pt_BR-faber-medium',
           ratePercent: typeof body.ratePercent === 'number' ? body.ratePercent : 0,
+          speaker: typeof body.speaker === 'number' ? body.speaker : undefined,
           signal: ac.signal,
         });
         sendJson(res, 200, result);
@@ -495,5 +535,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[VoxStudio Local v2.0] API listening on http://${HOST}:${PORT}${SERVE_DIST ? ' (serving dist/)' : ''}`);
+  console.log(`[VoxStudio Local v2.1] API listening on http://${HOST}:${PORT}${SERVE_DIST ? ' (serving dist/)' : ''}`);
 });

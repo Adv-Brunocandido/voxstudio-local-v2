@@ -3,7 +3,12 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { PIPER_CATALOG, PIPER_HF_BASE, findCatalogVoice } from './piper-catalog.mjs';
+import {
+  PIPER_HF_BASE,
+  findCatalogVoice,
+  findCatalogVoiceAsync,
+  getFullPiperCatalog,
+} from './piper-catalog.mjs';
 
 export function getPiperDataDir() {
   if (process.platform === 'win32') {
@@ -103,25 +108,64 @@ async function findCompatiblePython() {
   throw new Error('Nenhum Python compatível (3.9–3.14) encontrado para instalar piper-tts.');
 }
 
-async function downloadFile(url, destPath) {
+const installProgressByVoice = new Map();
+
+export function getInstallProgress() {
+  return Array.from(installProgressByVoice.entries()).map(([voiceId, info]) => ({
+    voiceId,
+    percent: info.percent,
+    stage: info.stage,
+  }));
+}
+
+async function downloadFile(url, destPath, onProgress) {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'VoxStudioLocal/2.0' },
+    headers: { 'User-Agent': 'VoxStudioLocal/2.1' },
     redirect: 'follow',
   });
   if (!res.ok) {
     throw new Error(`Download falhou (${res.status}) para ${path.basename(destPath)}`);
   }
-  const arrayBuffer = await res.arrayBuffer();
+
+  const totalBytes = Number(res.headers.get('content-length') ?? 0);
+  const reader = res.body?.getReader();
   const tempPath = `${destPath}.part-${Date.now()}`;
   await fs.mkdir(path.dirname(destPath), { recursive: true });
-  await fs.writeFile(tempPath, Buffer.from(arrayBuffer));
-  await fs.rename(tempPath, destPath);
+
+  if (!reader) {
+    const arrayBuffer = await res.arrayBuffer();
+    await fs.writeFile(tempPath, Buffer.from(arrayBuffer));
+    await fs.rename(tempPath, destPath);
+    onProgress?.(100);
+    return;
+  }
+
+  const chunks = [];
+  let loaded = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loaded += value.length;
+        if (totalBytes > 0) {
+          onProgress?.(Math.max(1, Math.min(99, Math.round((loaded / totalBytes) * 100))));
+        }
+      }
+    }
+    await fs.writeFile(tempPath, Buffer.concat(chunks));
+    await fs.rename(tempPath, destPath);
+    onProgress?.(100);
+  } catch (err) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 let binaryInstallPromise = null;
 
 export async function ensurePiperBinary() {
-  // Remove obsolete 2023.11.14-2 bin folder if present
   const obsoleteBinDir = path.join(getPiperDataDir(), 'bin');
   if (fsSync.existsSync(obsoleteBinDir)) {
     await fs.rm(obsoleteBinDir, { recursive: true, force: true }).catch(() => {});
@@ -167,7 +211,7 @@ export async function ensurePiperBinary() {
 function resolveModelPaths(voiceId) {
   const catalogEntry = findCatalogVoice(voiceId);
   const candidateNames = catalogEntry
-    ? [catalogEntry.localFilename]
+    ? [catalogEntry.localFilename, `${voiceId}.onnx`]
     : [voiceId.endsWith('.onnx') ? voiceId : `${voiceId}.onnx`];
 
   const searchDirs = [getPiperDataDir(), getLegacyPiperDir()];
@@ -186,80 +230,123 @@ function resolveModelPaths(voiceId) {
 const activeVoiceInstalls = new Map();
 
 export async function installPiperVoice(voiceId) {
-  const entry = findCatalogVoice(voiceId);
+  const dataDir = getPiperDataDir();
+  const entry = await findCatalogVoiceAsync(dataDir, voiceId);
   if (!entry) {
-    throw Object.assign(new Error(`Voz Piper não reconhecida no catálogo: ${voiceId}`), { statusCode: 400 });
+    throw Object.assign(new Error(`Voz Piper não reconhecida no catálogo oficial: ${voiceId}`), { statusCode: 400 });
   }
 
-  const inFlight = activeVoiceInstalls.get(voiceId);
+  const inFlight = activeVoiceInstalls.get(entry.id);
   if (inFlight) return inFlight;
 
   const job = (async () => {
+    installProgressByVoice.set(entry.id, { percent: 5, stage: 'Preparando motor Piper...' });
     await ensurePiperBinary();
-    const existing = resolveModelPaths(voiceId);
+    const existing = resolveModelPaths(entry.id);
     if (existing) {
       return { ...entry, installed: true };
     }
 
-    const destDir = getPiperDataDir();
-    const modelDest = path.join(destDir, entry.localFilename);
+    const modelDest = path.join(dataDir, entry.localFilename);
     const configDest = `${modelDest}.json`;
     const modelUrl = `${PIPER_HF_BASE}/${entry.modelPath}`;
     const configUrl = `${modelUrl}.json`;
 
     await Promise.all([
-      downloadFile(modelUrl, modelDest),
+      downloadFile(modelUrl, modelDest, (pct) => {
+        installProgressByVoice.set(entry.id, { percent: pct, stage: `Baixando modelo (${pct}%)` });
+      }),
       downloadFile(configUrl, configDest),
     ]);
 
     return { ...entry, installed: true };
   })();
 
-  activeVoiceInstalls.set(voiceId, job);
+  activeVoiceInstalls.set(entry.id, job);
   try {
     return await job;
   } finally {
-    activeVoiceInstalls.delete(voiceId);
+    activeVoiceInstalls.delete(entry.id);
+    installProgressByVoice.delete(entry.id);
   }
 }
 
-export async function listPiperVoices() {
-  const catalogIds = new Set();
-  const result = PIPER_CATALOG.map((entry) => {
-    catalogIds.add(entry.localFilename);
+export async function removePiperVoice(voiceId) {
+  const cleanId = path.basename(String(voiceId || '').trim()).replace(/\.onnx$/i, '');
+  if (!cleanId) {
+    throw Object.assign(new Error('voiceId inválido.'), { statusCode: 400 });
+  }
+
+  const dataDir = getPiperDataDir();
+  const targets = [
+    path.join(dataDir, `${cleanId}.onnx`),
+    path.join(dataDir, `${cleanId}.onnx.json`),
+  ];
+
+  let removed = false;
+  for (const target of targets) {
+    if (fsSync.existsSync(target)) {
+      await fs.rm(target, { force: true });
+      removed = true;
+    }
+  }
+  return { removed, voiceId: cleanId };
+}
+
+export async function listPiperVoices(options = {}) {
+  const dataDir = getPiperDataDir();
+  const catalog = await getFullPiperCatalog(dataDir, Boolean(options.refresh));
+  const catalogFilenames = new Set();
+  let installedDiskMb = 0;
+
+  const result = catalog.map((entry) => {
+    catalogFilenames.add(entry.localFilename);
     const found = resolveModelPaths(entry.id);
+    if (found) {
+      try {
+        installedDiskMb += fsSync.statSync(found.modelPath).size / (1024 * 1024);
+      } catch {
+        // Ignore stat error
+      }
+    }
     return {
       id: entry.id,
       name: entry.name,
       locale: entry.locale,
+      languageName: entry.languageName,
       gender: entry.gender,
       quality: entry.quality,
       recommended: entry.recommended,
       sizeMb: entry.sizeMb,
+      numSpeakers: entry.numSpeakers ?? 1,
       description: entry.description,
       provider: 'piper',
       installed: Boolean(found),
     };
   });
 
-  for (const dir of [getPiperDataDir(), getLegacyPiperDir()]) {
+  for (const dir of [dataDir, getLegacyPiperDir()]) {
     try {
       const entries = await fs.readdir(dir, { withFileTypes: true });
       for (const item of entries) {
         if (!item.isFile() || !item.name.endsWith('.onnx')) continue;
-        if (catalogIds.has(item.name)) continue;
+        if (catalogFilenames.has(item.name)) continue;
         const modelPath = path.join(dir, item.name);
         if (!fsSync.existsSync(`${modelPath}.json`)) continue;
-        catalogIds.add(item.name);
+        catalogFilenames.add(item.name);
+        const sizeMb = Math.round((fsSync.statSync(modelPath).size / (1024 * 1024)) * 10) / 10;
+        installedDiskMb += sizeMb;
         const id = item.name.replace(/\.onnx$/i, '');
         result.push({
           id,
           name: `${id} (Local Custom)`,
           locale: id.startsWith('pt_BR') ? 'pt-BR' : id.startsWith('pt_PT') ? 'pt-PT' : 'und',
+          languageName: 'Personalizado',
           gender: 'Neutral',
           quality: 'custom',
           recommended: false,
-          sizeMb: Math.round((fsSync.statSync(modelPath).size / (1024 * 1024)) * 10) / 10,
+          sizeMb,
+          numSpeakers: 1,
           description: 'Modelo ONNX Piper personalizado no diretório local',
           provider: 'piper',
           installed: true,
@@ -272,6 +359,7 @@ export async function listPiperVoices() {
 
   return {
     binaryInstalled: Boolean(findPiperBinary()),
+    installedDiskMb: Math.round(installedDiskMb * 10) / 10,
     voices: result,
   };
 }
@@ -295,7 +383,7 @@ export function parseWavDurationMs(wavBuffer) {
   return null;
 }
 
-export async function synthesizePiper({ text, voiceId, ratePercent = 0, signal }) {
+export async function synthesizePiper({ text, voiceId, ratePercent = 0, speaker, signal }) {
   const cleanText = typeof text === 'string' ? text.trim() : '';
   if (!cleanText) {
     throw Object.assign(new Error('Texto é obrigatório para síntese Piper.'), { statusCode: 400 });
@@ -315,31 +403,34 @@ export async function synthesizePiper({ text, voiceId, ratePercent = 0, signal }
   const resolved = resolveModelPaths(voiceId);
   if (!resolved) {
     throw Object.assign(
-      new Error(`Modelo Piper "${voiceId}" não está baixado localmente. Clique em "Instalar" ao lado da voz no catálogo.`),
+      new Error(`Modelo Piper "${voiceId}" não está baixado localmente. Clique em "Instalar" ao lado da voz no catálogo ou em Pacotes de Voz.`),
       { statusCode: 400 }
     );
   }
 
-  const clampedRate = Math.max(-50, Math.min(50, Number.isFinite(ratePercent) ? ratePercent : 0));
-  const lengthScale = Math.max(0.55, Math.min(1.85, 1 / (1 + clampedRate / 100)));
+  const clampedRate = Math.max(-50, Math.min(100, Number.isFinite(ratePercent) ? ratePercent : 0));
+  const lengthScale = Math.max(0.45, Math.min(2.0, 1 / (1 + clampedRate / 100)));
+
+  const args = [
+    '--model',
+    resolved.modelPath,
+    '--config',
+    resolved.configPath,
+    '--output-file',
+  ];
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'voxstudio-piper-'));
   const wavPath = path.join(tmpDir, 'out.wav');
+  args.push(wavPath, '--length-scale', lengthScale.toFixed(2));
+  if (typeof speaker === 'number' && Number.isInteger(speaker) && speaker >= 0) {
+    args.push('--speaker', String(speaker));
+  }
 
   try {
     await new Promise((resolve, reject) => {
       const child = execFile(
         piperExe,
-        [
-          '--model',
-          resolved.modelPath,
-          '--config',
-          resolved.configPath,
-          '--output-file',
-          wavPath,
-          '--length-scale',
-          lengthScale.toFixed(2),
-        ],
+        args,
         {
           cwd: path.dirname(piperExe),
           env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },

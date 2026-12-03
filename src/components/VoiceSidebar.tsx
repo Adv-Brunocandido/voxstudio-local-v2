@@ -1,25 +1,28 @@
-import { Download, Loader2, Play, RefreshCw, Sliders, Volume2 } from 'lucide-react';
+import { Download, Loader2, Play, RefreshCw, RotateCcw, Sliders, Volume2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { GenderFilter, ProviderId, VoiceOption } from '../core/types';
+import type { GenderFilter, Mp3Bitrate, ProviderId, VoiceOption } from '../core/types';
 
 interface VoiceSidebarProps {
   readonly provider: ProviderId;
   readonly voices: readonly VoiceOption[];
   readonly selectedVoiceId: string;
   readonly ratePercent: number;
-  readonly pitchPercent: number;
+  readonly pitchSemitones: number;
+  readonly mp3Bitrate: Mp3Bitrate;
   readonly autoPlay: boolean;
   readonly loadingVoices: boolean;
   readonly previewingVoiceId: string | null;
   readonly installingVoiceId: string | null;
-  readonly kokoroProgress: { readonly percent: number; readonly label: string } | null;
+  readonly modelProgress: { readonly percent: number; readonly label: string } | null;
   readonly onSelectVoice: (voiceId: string) => void;
   readonly onPreviewVoice: (voice: VoiceOption) => void;
   readonly onInstallVoice: (voiceId: string) => void;
   readonly onRefreshVoices: () => void;
   readonly onRateChange: (value: number) => void;
   readonly onPitchChange: (value: number) => void;
+  readonly onMp3BitrateChange: (value: Mp3Bitrate) => void;
   readonly onAutoPlayChange: (checked: boolean) => void;
+  readonly onOpenPacksTab: () => void;
 }
 
 export function VoiceSidebar({
@@ -27,19 +30,22 @@ export function VoiceSidebar({
   voices,
   selectedVoiceId,
   ratePercent,
-  pitchPercent,
+  pitchSemitones,
+  mp3Bitrate,
   autoPlay,
   loadingVoices,
   previewingVoiceId,
   installingVoiceId,
-  kokoroProgress,
+  modelProgress,
   onSelectVoice,
   onPreviewVoice,
   onInstallVoice,
   onRefreshVoices,
   onRateChange,
   onPitchChange,
+  onMp3BitrateChange,
   onAutoPlayChange,
+  onOpenPacksTab,
 }: VoiceSidebarProps) {
   const [localeFilter, setLocaleFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
@@ -58,12 +64,14 @@ export function VoiceSidebar({
     return voices.filter((v) => {
       if (localeFilter !== 'all' && v.locale !== localeFilter) return false;
       if (genderFilter !== 'all' && v.gender !== genderFilter) return false;
-      if (q && !v.name.toLowerCase().includes(q) && !v.locale.toLowerCase().includes(q)) return false;
+      if (q && !v.name.toLowerCase().includes(q) && !v.locale.toLowerCase().includes(q) && !v.id.toLowerCase().includes(q)) {
+        return false;
+      }
       return true;
     });
   }, [voices, localeFilter, genderFilter, searchQuery]);
 
-  const supportsPitch = provider === 'azure' || provider === 'webspeech';
+  const tempoMultiplier = (1 + ratePercent / 100).toFixed(2);
 
   return (
     <aside className="panel sidebar-stack" aria-label="Configurações de voz">
@@ -86,19 +94,38 @@ export function VoiceSidebar({
 
       {provider === 'piper' && (
         <div className="info-box">
-          <strong>Piper Neural Offline:</strong> vozes VITS rodando localmente na sua máquina. A voz{' '}
-          <strong>Faber (PT-BR)</strong> já vem pronta; outras vozes são instaladas com 1 clique.
+          <strong>Piper Neural Offline:</strong> catálogo oficial completo ({voices.length} vozes gratuitas). Todas as vozes{' '}
+          <strong>PT-BR/PT-PT</strong> rodam offline na sua máquina.{' '}
+          <button type="button" className="inline-link-btn" onClick={onOpenPacksTab}>
+            Gerenciar Pacotes de Voz
+          </button>
+        </div>
+      )}
+
+      {provider === 'piper-browser' && (
+        <div className="info-box">
+          <strong>Piper VITS no Navegador (PT-BR):</strong> síntese neural privada com voz{' '}
+          <strong>Faber (PT-BR)</strong>, Edresson e Tugão direto no navegador (cache local OPFS, sem servidor).
+          {modelProgress && (
+            <div style={{ marginTop: 6 }}>
+              <div className="tabular">{modelProgress.label}</div>
+              <div className="progress-track" aria-hidden="true">
+                <div className="progress-fill" style={{ width: `${modelProgress.percent}%` }} />
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {provider === 'kokoro-browser' && (
         <div className="info-box">
-          <strong>Kokoro-82M no Navegador:</strong> síntese neural 100% client-side via WebGPU/WASM (~86 MB em cache na 1ª execução, vozes PT-BR Dora, Alex e Santa).
-          {kokoroProgress && (
+          <strong>Kokoro-82M no Navegador (Inglês):</strong> síntese neural client-side via WebGPU/WASM (~86 MB em cache na 1ª execução, runtime ORT local). Para PT-BR, use{' '}
+          <strong>Piper Neural</strong> ou <strong>Piper Navegador</strong>.
+          {modelProgress && (
             <div style={{ marginTop: 6 }}>
-              <div className="tabular">{kokoroProgress.label}</div>
+              <div className="tabular">{modelProgress.label}</div>
               <div className="progress-track" aria-hidden="true">
-                <div className="progress-fill" style={{ width: `${kokoroProgress.percent}%` }} />
+                <div className="progress-fill" style={{ width: `${modelProgress.percent}%` }} />
               </div>
             </div>
           )}
@@ -156,7 +183,7 @@ export function VoiceSidebar({
           id="voice-search-input"
           type="search"
           className="text-input"
-          placeholder="Ex.: Faber, Cadu, Dora, Francisca..."
+          placeholder="Ex.: Faber, Cadu, Francisca, Heart..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
@@ -168,11 +195,11 @@ export function VoiceSidebar({
         ) : filteredVoices.length === 0 ? (
           <p className="muted-note">Nenhuma voz encontrada para o filtro atual.</p>
         ) : (
-          filteredVoices.map((voice) => {
+          filteredVoices.slice(0, 120).map((voice) => {
             const isSelected = voice.id === selectedVoiceId;
             const isPreviewing = previewingVoiceId === voice.id;
             const isInstalling = installingVoiceId === voice.id;
-            const needsInstall = provider === 'piper' && voice.installed === false;
+            const needsInstall = (provider === 'piper' || provider === 'piper-browser') && voice.installed === false;
 
             return (
               <div key={voice.id} className={`voice-card${isSelected ? ' is-selected' : ''}`}>
@@ -228,21 +255,38 @@ export function VoiceSidebar({
       <div className="panel-header" style={{ marginBottom: 0 }}>
         <h2 className="panel-title">
           <Sliders size={15} aria-hidden="true" />
-          Prosódia e Saída
+          Prosódia e Saída MP3
         </h2>
+        {(ratePercent !== 0 || pitchSemitones !== 0) && (
+          <button
+            type="button"
+            className="chip-btn"
+            style={{ height: 24, fontSize: 11 }}
+            onClick={() => {
+              onRateChange(0);
+              onPitchChange(0);
+            }}
+            title="Restaurar velocidade 1.0x e tom 0 st"
+          >
+            <RotateCcw size={11} aria-hidden="true" />
+            Zerar
+          </button>
+        )}
       </div>
 
       <div className="range-row">
         <label className="field-label" htmlFor="rate-range">
           Velocidade
-          <span className="tabular">{ratePercent > 0 ? `+${ratePercent}%` : `${ratePercent}%`}</span>
+          <span className="tabular">
+            {ratePercent > 0 ? `+${ratePercent}%` : `${ratePercent}%`} ({tempoMultiplier}x)
+          </span>
         </label>
         <input
           id="rate-range"
           type="range"
           className="range-slider"
           min={-50}
-          max={50}
+          max={100}
           step={5}
           value={ratePercent}
           onChange={(e) => onRateChange(Number(e.target.value))}
@@ -251,27 +295,41 @@ export function VoiceSidebar({
 
       <div className="range-row">
         <label className="field-label" htmlFor="pitch-range">
-          Tom (Pitch)
+          Tom (Pitch universal)
           <span className="tabular">
-            {supportsPitch ? (pitchPercent > 0 ? `+${pitchPercent}%` : `${pitchPercent}%`) : 'N/A'}
+            {pitchSemitones > 0 ? `+${pitchSemitones} st` : `${pitchSemitones} st`}
           </span>
         </label>
         <input
           id="pitch-range"
           type="range"
           className="range-slider"
-          min={-50}
-          max={50}
-          step={5}
-          value={pitchPercent}
-          disabled={!supportsPitch}
+          min={-12}
+          max={12}
+          step={1}
+          value={pitchSemitones}
           onChange={(e) => onPitchChange(Number(e.target.value))}
         />
-        {!supportsPitch && (
-          <p className="muted-note">
-            Ajuste de tom nativo disponível nos provedores Azure BYOK e Web Speech.
-          </p>
-        )}
+        <p className="muted-note" style={{ margin: 0 }}>
+          Funciona em todos os provedores (DSP WSOLA / SSML nativo).
+        </p>
+      </div>
+
+      <div className="field-group">
+        <label className="field-label" htmlFor="mp3-bitrate-select">
+          Qualidade MP3
+          <span className="tabular">{mp3Bitrate} kbps</span>
+        </label>
+        <select
+          id="mp3-bitrate-select"
+          className="select-input"
+          value={mp3Bitrate}
+          onChange={(e) => onMp3BitrateChange(Number(e.target.value) as Mp3Bitrate)}
+        >
+          <option value={96}>96 kbps (Compacto)</option>
+          <option value={128}>128 kbps (Padrão)</option>
+          <option value={192}>192 kbps (Alta Qualidade)</option>
+        </select>
       </div>
 
       <label className="checkbox-row">

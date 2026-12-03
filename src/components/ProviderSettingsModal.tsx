@@ -100,7 +100,16 @@ export function ProviderSettingsModal({
         </p>
 
         <div className="modal-section">
-          <strong style={{ fontSize: 13 }}>Microsoft Azure Speech (BYOK Oficial)</strong>
+          <strong style={{ fontSize: 13 }}>Microsoft Azure Speech (BYOK Oficial — Plano Gratuito F0)</strong>
+          <div className="info-box" style={{ marginBottom: 0 }}>
+            <strong>Como obter vozes Microsoft Neural grátis (500 mil caracteres/mês):</strong>
+            <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
+              <li>Acesse o Portal Azure (<code>portal.azure.com</code>) e crie um recurso <strong>Serviço de Fala (Speech)</strong>.</li>
+              <li>Selecione o tipo de preço <strong>F0 (Gratuito)</strong> e a região (ex.: <code>brazilsouth</code>).</li>
+              <li>Em <em>Chaves e Ponto de Extremidade</em>, copie a <strong>CHAVE 1</strong> e cole abaixo.</li>
+              <li>Clique em <strong>Carregar Vozes da Região</strong> para liberar Francisca, Antonio, Thalita e todas as vozes neurais oficiais.</li>
+            </ol>
+          </div>
           <div className="grid-2">
             <div className="field-group">
               <label className="field-label" htmlFor="azure-key-input">

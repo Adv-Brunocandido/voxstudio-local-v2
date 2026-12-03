@@ -2,36 +2,100 @@ import type { VoiceOption } from './types';
 
 export const KOKORO_BROWSER_VOICES: readonly VoiceOption[] = [
   {
-    id: 'pf_dora',
-    name: '[Feminina] Dora — Neural PT-BR',
-    locale: 'pt-BR',
+    id: 'af_heart',
+    name: '[Feminina] Heart — Neural EN-US (Recomendada)',
+    locale: 'en-US',
     gender: 'Female',
-    description: 'Kokoro-82M WebGPU/WASM diretamente no navegador',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês; para PT-BR use Piper Neural ou Piper Navegador)',
     provider: 'kokoro-browser',
     recommended: true,
   },
   {
-    id: 'pm_alex',
-    name: '[Masculina] Alex — Neural PT-BR',
-    locale: 'pt-BR',
-    gender: 'Male',
-    description: 'Kokoro-82M WebGPU/WASM diretamente no navegador',
-    provider: 'kokoro-browser',
-  },
-  {
-    id: 'pm_santa',
-    name: '[Masculina] Santa — Neural PT-BR',
-    locale: 'pt-BR',
-    gender: 'Male',
-    description: 'Kokoro-82M WebGPU/WASM diretamente no navegador',
-    provider: 'kokoro-browser',
-  },
-  {
-    id: 'af_heart',
-    name: '[Feminina] Heart — Neural EN-US',
+    id: 'af_bella',
+    name: '[Feminina] Bella — Neural EN-US',
     locale: 'en-US',
     gender: 'Female',
-    description: 'Kokoro-82M WebGPU/WASM (Inglês Americano)',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'af_nova',
+    name: '[Feminina] Nova — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Female',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'af_sarah',
+    name: '[Feminina] Sarah — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Female',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'af_sky',
+    name: '[Feminina] Sky — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Female',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'af_aoede',
+    name: '[Feminina] Aoede — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Female',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'am_adam',
+    name: '[Masculina] Adam — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Male',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'am_michael',
+    name: '[Masculina] Michael — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Male',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'am_fenrir',
+    name: '[Masculina] Fenrir — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Male',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'am_echo',
+    name: '[Masculina] Echo — Neural EN-US',
+    locale: 'en-US',
+    gender: 'Male',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Americano)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'bf_emma',
+    name: '[Feminina] Emma — Neural EN-GB',
+    locale: 'en-GB',
+    gender: 'Female',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Britânico)',
+    provider: 'kokoro-browser',
+  },
+  {
+    id: 'bf_isabella',
+    name: '[Feminina] Isabella — Neural EN-GB',
+    locale: 'en-GB',
+    gender: 'Female',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Britânico)',
     provider: 'kokoro-browser',
   },
   {
@@ -39,7 +103,7 @@ export const KOKORO_BROWSER_VOICES: readonly VoiceOption[] = [
     name: '[Masculina] George — Neural EN-GB',
     locale: 'en-GB',
     gender: 'Male',
-    description: 'Kokoro-82M WebGPU/WASM (Inglês Britânico)',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Britânico)',
     provider: 'kokoro-browser',
   },
   {
@@ -47,10 +111,12 @@ export const KOKORO_BROWSER_VOICES: readonly VoiceOption[] = [
     name: '[Masculina] Fable — Neural EN-GB',
     locale: 'en-GB',
     gender: 'Male',
-    description: 'Kokoro-82M WebGPU/WASM (Inglês Britânico)',
+    description: 'Kokoro-82M WebGPU/WASM no navegador (Inglês Britânico)',
     provider: 'kokoro-browser',
   },
 ];
+
+const VALID_KOKORO_VOICE_IDS = new Set(KOKORO_BROWSER_VOICES.map((v) => v.id));
 
 interface KokoroInstance {
   generate: (text: string, opts: { voice: string; speed?: number }) => Promise<{ toBlob: () => Blob }>;
@@ -63,13 +129,23 @@ export function isKokoroModelReady(): boolean {
   return cachedModel !== null;
 }
 
+export function resolveSafeKokoroVoice(voiceId: string): string {
+  return VALID_KOKORO_VOICE_IDS.has(voiceId) ? voiceId : 'af_heart';
+}
+
 async function loadKokoroModel(onProgress?: (percent: number, label: string) => void): Promise<KokoroInstance> {
   if (cachedModel) return cachedModel;
   if (loadingPromise) return loadingPromise;
 
   loadingPromise = (async () => {
     onProgress?.(5, 'Carregando runtime Kokoro-82M (~86 MB na 1ª vez)...');
-    const { KokoroTTS } = await import('kokoro-js');
+    const kokoroMod = await import('kokoro-js');
+    if (typeof window !== 'undefined') {
+      const ortPrefix = new URL('./ort/', window.location.href).href;
+      kokoroMod.env.wasmPaths = ortPrefix;
+    }
+
+    const { KokoroTTS } = kokoroMod;
     const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     const devices: readonly ('webgpu' | 'wasm')[] = hasWebGpu ? ['webgpu', 'wasm'] : ['wasm'];
 
@@ -117,6 +193,7 @@ export async function synthesizeKokoroBrowser(
 ): Promise<Blob> {
   const model = await loadKokoroModel(onProgress);
   const safeSpeed = Math.max(0.5, Math.min(2.0, speed));
-  const audio = await model.generate(text, { voice: voiceId || 'pf_dora', speed: safeSpeed });
+  const safeVoice = resolveSafeKokoroVoice(voiceId);
+  const audio = await model.generate(text, { voice: safeVoice, speed: safeSpeed });
   return audio.toBlob();
 }

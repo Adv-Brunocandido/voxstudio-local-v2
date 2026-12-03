@@ -1,31 +1,40 @@
 import { AlertCircle, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HistoryStrip } from './components/HistoryStrip';
+import { LexiconPanel } from './components/LexiconPanel';
 import { ProviderSettingsModal } from './components/ProviderSettingsModal';
+import { ReaderPanel } from './components/ReaderPanel';
 import { ScriptEditor } from './components/ScriptEditor';
 import { TopBar } from './components/TopBar';
+import { VoicePacksPanel } from './components/VoicePacksPanel';
 import { VoiceSidebar } from './components/VoiceSidebar';
 import { WaveformDeck } from './components/WaveformDeck';
 import {
-  base64ToBlob,
   CURATED_AZURE_VOICES,
   fetchAzureVoices,
   fetchHealth,
+  fetchPiperInstallStatus,
   fetchPiperVoices,
   fetchSapiVoices,
   installPiperVoice,
   OPENAI_COMPAT_VOICES,
-  synthesizeAzure,
-  synthesizeOpenAiCompat,
-  synthesizePiper,
-  synthesizeSapi,
+  removePiperVoice,
 } from './core/apiClient';
-import { assembleFinalAudio } from './core/audioPipeline';
-import { KOKORO_BROWSER_VOICES, synthesizeKokoroBrowser } from './core/kokoroBrowser';
+import { assembleFinalAudio, synthesizePreviewBlob } from './core/audioPipeline';
+import { KOKORO_BROWSER_VOICES } from './core/kokoroBrowser';
+import { preprocessSpeechText } from './core/legalNormalizer';
+import { loadLexicon, saveLexicon, type LexiconEntry } from './core/lexicon';
+import {
+  downloadBrowserPiperVoice,
+  listBrowserPiperVoices,
+  removeBrowserPiperVoice,
+} from './core/piperBrowser';
 import { loadSettings, saveSettings } from './core/storage';
 import type {
+  AppTab,
   AzureProviderConfig,
   HistoryItem,
+  Mp3Bitrate,
   OpenAiCompatConfig,
   ProviderId,
   StudioSettings,
@@ -47,19 +56,26 @@ function readWebSpeechVoices(): VoiceOption[] {
 }
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>('studio');
   const [settings, setSettings] = useState<StudioSettings>(() => loadSettings());
+  const [lexicon, setLexicon] = useState<LexiconEntry[]>(() => loadLexicon());
+
   const [localBackendAvailable, setLocalBackendAvailable] = useState<boolean>(true);
   const [sapiAvailable, setSapiAvailable] = useState<boolean>(true);
   const [piperVoices, setPiperVoices] = useState<VoiceOption[]>([]);
+  const [installedDiskMb, setInstalledDiskMb] = useState<number>(0);
+  const [browserPiperVoices, setBrowserPiperVoices] = useState<VoiceOption[]>([]);
   const [sapiVoices, setSapiVoices] = useState<VoiceOption[]>([]);
   const [azureVoices, setAzureVoices] = useState<readonly VoiceOption[]>(CURATED_AZURE_VOICES);
   const [webSpeechVoices, setWebSpeechVoices] = useState<VoiceOption[]>(() => readWebSpeechVoices());
 
   const [loadingVoices, setLoadingVoices] = useState<boolean>(false);
   const [loadingAzureVoices, setLoadingAzureVoices] = useState<boolean>(false);
+  const [refreshingPacks, setRefreshingPacks] = useState<boolean>(false);
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
   const [installingVoiceId, setInstallingVoiceId] = useState<string | null>(null);
-  const [kokoroProgress, setKokoroProgress] = useState<{ readonly percent: number; readonly label: string } | null>(null);
+  const [packInstallProgress, setPackInstallProgress] = useState<{ readonly percent: number; readonly stage: string } | null>(null);
+  const [modelProgress, setModelProgress] = useState<{ readonly percent: number; readonly label: string } | null>(null);
 
   const [scriptText, setScriptText] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -80,23 +96,34 @@ export function App() {
   }, [settings]);
 
   useEffect(() => {
+    saveLexicon(lexicon);
+  }, [lexicon]);
+
+  useEffect(() => {
     return () => {
       for (const item of historyRef.current) {
         URL.revokeObjectURL(item.wavUrl);
+        URL.revokeObjectURL(item.mp3Url);
       }
       previewAudioRef.current?.pause();
     };
   }, []);
 
-  const loadLocalCatalogs = useCallback(async (refreshSapi = false) => {
+  const refreshBrowserPiperList = useCallback(async () => {
+    const list = await listBrowserPiperVoices();
+    setBrowserPiperVoices(list);
+  }, []);
+
+  const loadLocalCatalogs = useCallback(async (refreshSapi = false, refreshPiperCatalog = false) => {
     setLoadingVoices(true);
     try {
       const health = await fetchHealth();
       setLocalBackendAvailable(true);
       setSapiAvailable(health.sapiAvailable);
 
-      const piperRes = await fetchPiperVoices();
+      const piperRes = await fetchPiperVoices(refreshPiperCatalog);
       setPiperVoices(piperRes.voices);
+      setInstalledDiskMb(piperRes.installedDiskMb ?? 0);
 
       if (health.sapiAvailable) {
         const list = await fetchSapiVoices(refreshSapi);
@@ -114,17 +141,18 @@ export function App() {
         });
       }
     } catch {
-      // Static web hosting mode (e.g. GitHub Pages) without local Node backend
+      // Static web hosting mode (GitHub Pages) without local Node backend:
+      // default automatically to Piper Navegador (PT-BR Faber)
       setLocalBackendAvailable(false);
       setSapiAvailable(false);
       setSettings((prev) => {
         if (prev.provider !== 'piper' && prev.provider !== 'sapi') return prev;
         return {
           ...prev,
-          provider: 'kokoro-browser',
+          provider: 'piper-browser',
           selectedVoiceByProvider: {
             ...prev.selectedVoiceByProvider,
-            'kokoro-browser': prev.selectedVoiceByProvider['kokoro-browser'] || 'pf_dora',
+            'piper-browser': prev.selectedVoiceByProvider['piper-browser'] || 'pt_BR-faber-medium',
           },
         };
       });
@@ -134,8 +162,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void loadLocalCatalogs(false);
-  }, [loadLocalCatalogs]);
+    void loadLocalCatalogs(false, false);
+    void refreshBrowserPiperList();
+  }, [loadLocalCatalogs, refreshBrowserPiperList]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -161,6 +190,8 @@ export function App() {
     switch (settings.provider) {
       case 'piper':
         return piperVoices;
+      case 'piper-browser':
+        return browserPiperVoices;
       case 'kokoro-browser':
         return KOKORO_BROWSER_VOICES;
       case 'sapi':
@@ -172,7 +203,7 @@ export function App() {
       case 'webspeech':
         return webSpeechVoices;
     }
-  }, [settings.provider, piperVoices, sapiVoices, azureVoices, webSpeechVoices]);
+  }, [settings.provider, piperVoices, browserPiperVoices, sapiVoices, azureVoices, webSpeechVoices]);
 
   const selectedVoiceId = settings.selectedVoiceByProvider[settings.provider];
   const selectedVoice = activeVoices.find((v) => v.id === selectedVoiceId) ?? activeVoices[0] ?? null;
@@ -197,12 +228,22 @@ export function App() {
     setSettings((prev) => ({ ...prev, provider }));
   };
 
-  const handleInstallPiperVoice = async (voiceId: string): Promise<void> => {
+  const handleInstallLocalPiperVoice = async (voiceId: string): Promise<void> => {
     setErrorBanner(null);
     setInstallingVoiceId(voiceId);
+    setPackInstallProgress({ percent: 8, stage: 'Iniciando download...' });
+    const poll = window.setInterval(() => {
+      void fetchPiperInstallStatus()
+        .then((st) => {
+          const item = st.active.find((a) => a.voiceId === voiceId);
+          if (item) setPackInstallProgress({ percent: item.percent, stage: item.stage });
+        })
+        .catch(() => {});
+    }, 600);
     try {
       const res = await installPiperVoice(voiceId);
       setPiperVoices(res.voices);
+      setInstalledDiskMb(res.installedDiskMb ?? 0);
       setSettings((prev) => ({
         ...prev,
         selectedVoiceByProvider: { ...prev.selectedVoiceByProvider, piper: voiceId },
@@ -210,13 +251,71 @@ export function App() {
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Falha ao instalar voz Piper.');
     } finally {
+      window.clearInterval(poll);
       setInstallingVoiceId(null);
+      setPackInstallProgress(null);
+    }
+  };
+
+  const handleRemoveLocalPiperVoice = async (voiceId: string): Promise<void> => {
+    setErrorBanner(null);
+    try {
+      const res = await removePiperVoice(voiceId);
+      setPiperVoices(res.voices);
+      setInstalledDiskMb(res.installedDiskMb ?? 0);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Falha ao remover voz Piper.');
+    }
+  };
+
+  const handleInstallAllPtLocal = async (): Promise<void> => {
+    const pending = piperVoices.filter((v) => v.locale.toLowerCase().startsWith('pt') && !v.installed);
+    for (const v of pending) {
+      await handleInstallLocalPiperVoice(v.id);
+    }
+  };
+
+  const handleInstallBrowserPiperVoice = async (voiceId: string): Promise<void> => {
+    setErrorBanner(null);
+    setInstallingVoiceId(voiceId);
+    setPackInstallProgress({ percent: 5, stage: 'Baixando modelo no navegador (OPFS)...' });
+    try {
+      await downloadBrowserPiperVoice(voiceId, (pct, label) => {
+        setPackInstallProgress({ percent: pct, stage: label });
+        setModelProgress({ percent: pct, label });
+      });
+      await refreshBrowserPiperList();
+      setSettings((prev) => ({
+        ...prev,
+        selectedVoiceByProvider: { ...prev.selectedVoiceByProvider, 'piper-browser': voiceId },
+      }));
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Falha ao baixar voz no navegador.');
+    } finally {
+      setInstallingVoiceId(null);
+      setPackInstallProgress(null);
+      setModelProgress(null);
+    }
+  };
+
+  const handleRemoveBrowserPiperVoice = async (voiceId: string): Promise<void> => {
+    await removeBrowserPiperVoice(voiceId);
+    await refreshBrowserPiperList();
+  };
+
+  const handleInstallSidebarVoice = async (voiceId: string): Promise<void> => {
+    if (settings.provider === 'piper-browser') {
+      await handleInstallBrowserPiperVoice(voiceId);
+    } else {
+      await handleInstallLocalPiperVoice(voiceId);
     }
   };
 
   const handleRefreshVoices = (): void => {
     if (settings.provider === 'piper' || settings.provider === 'sapi') {
-      void loadLocalCatalogs(settings.provider === 'sapi');
+      void loadLocalCatalogs(settings.provider === 'sapi', false);
+    } else if (settings.provider === 'piper-browser') {
+      void refreshBrowserPiperList();
     } else if (settings.provider === 'azure') {
       if (!settings.azure.key.trim()) {
         setSettingsModalOpen(true);
@@ -245,8 +344,9 @@ export function App() {
       setErrorBanner('Web Speech API não está disponível neste navegador.');
       return;
     }
-    const cleanText = (overrideText ?? scriptText).replace(/\[(?:pausa|pause|break)\s*:[^\]]+\]/gi, ' ').trim();
-    if (!cleanText) return;
+    const raw = (overrideText ?? scriptText).replace(/\[(?:pausa|pause|break)\s*:[^\]]+\]/gi, ' ').trim();
+    if (!raw) return;
+    const cleanText = preprocessSpeechText(raw, lexicon, settings.legalNormalize);
 
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(cleanText);
@@ -259,15 +359,17 @@ export function App() {
       utterance.lang = 'pt-BR';
     }
     utterance.rate = Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100));
-    utterance.pitch = Math.max(0.5, Math.min(2.0, 1 + settings.pitchPercent / 100));
+    utterance.pitch = Math.max(0.5, Math.min(2.0, Math.pow(2, settings.pitchSemitones / 12)));
     window.speechSynthesis.speak(utterance);
   };
 
-  const handlePreviewVoice = async (voice: VoiceOption): Promise<void> => {
+  const handlePreviewVoice = async (voice: VoiceOption, customText?: string): Promise<void> => {
     setErrorBanner(null);
-    const sample = voice.locale.toLowerCase().startsWith('pt')
-      ? 'Olá! Esta é uma amostra da voz selecionada no VoxStudio Local dois ponto zero.'
-      : 'Hello! This is a voice preview from VoxStudio Local two point zero.';
+    const sample =
+      customText?.trim() ||
+      (voice.locale.toLowerCase().startsWith('pt')
+        ? 'Olá! Esta é uma amostra da voz selecionada no VoxStudio Local.'
+        : 'Hello! This is a voice preview from VoxStudio Local.');
 
     if (voice.provider === 'webspeech') {
       handleSpeakLive(sample, voice.id);
@@ -275,64 +377,27 @@ export function App() {
     }
 
     setPreviewingVoiceId(voice.id);
+    const controller = new AbortController();
     try {
       previewAudioRef.current?.pause();
-      let blob: Blob;
-
-      if (voice.provider === 'piper') {
-        if (voice.installed === false) {
-          setInstallingVoiceId(voice.id);
-          try {
-            const installedRes = await installPiperVoice(voice.id);
-            setPiperVoices(installedRes.voices);
-          } finally {
-            setInstallingVoiceId(null);
-          }
-        }
-        const res = await synthesizePiper({ text: sample, voice: voice.id, ratePercent: settings.ratePercent });
-        blob = base64ToBlob(res.audioBase64, res.mimeType);
-      } else if (voice.provider === 'kokoro-browser') {
-        const speed = Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100));
-        blob = await synthesizeKokoroBrowser(sample, voice.id, speed, (percent, label) => {
-          setKokoroProgress({ percent, label });
-        });
-        setKokoroProgress(null);
-      } else if (voice.provider === 'sapi') {
-        const res = await synthesizeSapi({ text: sample, voice: voice.id, ratePercent: settings.ratePercent });
-        blob = base64ToBlob(res.audioBase64, res.mimeType);
-      } else if (voice.provider === 'azure') {
-        if (!settings.azure.key.trim()) {
-          setSettingsModalOpen(true);
-          return;
-        }
-        const res = await synthesizeAzure(
-          {
-            key: settings.azure.key,
-            region: settings.azure.region,
-            text: sample,
-            voice: voice.id,
-            ratePercent: settings.ratePercent,
-            pitchPercent: settings.pitchPercent,
-          },
-          undefined,
-          localBackendAvailable
-        );
-        blob = base64ToBlob(res.audioBase64, res.mimeType);
-      } else {
-        const res = await synthesizeOpenAiCompat(
-          {
-            baseUrl: settings.openaiCompat.baseUrl,
-            apiKey: settings.openaiCompat.apiKey,
-            model: settings.openaiCompat.model,
-            voice: voice.id,
-            text: sample,
-            speed: Math.max(0.5, Math.min(2.0, 1 + settings.ratePercent / 100)),
-          },
-          undefined,
-          localBackendAvailable
-        );
-        blob = base64ToBlob(res.audioBase64, res.mimeType);
+      if (voice.provider === 'piper' && voice.installed === false) {
+        await handleInstallLocalPiperVoice(voice.id);
       }
+      if (voice.provider === 'piper-browser' && voice.installed === false) {
+        await handleInstallBrowserPiperVoice(voice.id);
+      }
+
+      const blob = await synthesizePreviewBlob(
+        voice.provider,
+        sample,
+        voice.id,
+        settings,
+        controller.signal,
+        localBackendAvailable,
+        customText ? [] : lexicon,
+        (percent, label) => setModelProgress({ percent, label })
+      );
+      setModelProgress(null);
 
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
@@ -340,7 +405,7 @@ export function App() {
       audio.onended = () => URL.revokeObjectURL(url);
       await audio.play();
     } catch (err) {
-      setKokoroProgress(null);
+      setModelProgress(null);
       setErrorBanner(err instanceof Error ? err.message : 'Falha na pré-visualização da voz.');
     } finally {
       setPreviewingVoiceId(null);
@@ -352,19 +417,13 @@ export function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     setIsGenerating(true);
-    setProgressLabel('Preparando segmentos de áudio...');
+    setProgressLabel('Aplicando dicionário, normalização jurídica e segmentação...');
 
     try {
       const voiceId = selectedVoice?.id ?? '';
       if (settings.provider === 'piper' && selectedVoice?.installed === false) {
         setProgressLabel('Baixando voz neural Piper na 1ª utilização...');
-        setInstallingVoiceId(voiceId);
-        try {
-          const installedRes = await installPiperVoice(voiceId);
-          setPiperVoices(installedRes.voices);
-        } finally {
-          setInstallingVoiceId(null);
-        }
+        await handleInstallLocalPiperVoice(voiceId);
       }
       const result = await assembleFinalAudio(
         scriptText,
@@ -375,13 +434,14 @@ export function App() {
         (prog) => {
           setProgressLabel(prog.label);
           if (prog.modelProgressPercent !== undefined) {
-            setKokoroProgress({ percent: prog.modelProgressPercent, label: prog.label });
+            setModelProgress({ percent: prog.modelProgressPercent, label: prog.label });
           }
         },
-        localBackendAvailable
+        localBackendAvailable,
+        lexicon
       );
 
-      setKokoroProgress(null);
+      setModelProgress(null);
       const newId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const cleanPreview = scriptText.replace(/\s+/g, ' ').trim().slice(0, 72) || 'Áudio sintetizado';
       const createdAt = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -395,6 +455,8 @@ export function App() {
         durationMs: result.durationMs,
         wavUrl: result.wavUrl,
         wavBlob: result.wavBlob,
+        mp3Url: result.mp3Url,
+        mp3Blob: result.mp3Blob,
         srt: result.srt,
         vtt: result.vtt,
         cues: result.cues,
@@ -403,7 +465,7 @@ export function App() {
       setHistory((prev) => [newItem, ...prev]);
       setActiveHistoryId(newId);
     } catch (err) {
-      setKokoroProgress(null);
+      setModelProgress(null);
       if (err instanceof DOMException && err.name === 'AbortError') {
         setErrorBanner('Síntese cancelada.');
       } else {
@@ -423,8 +485,11 @@ export function App() {
   const handleRemoveHistory = (id: string): void => {
     setHistory((prev) => {
       const target = prev.find((item) => item.id === id);
-      if (target) URL.revokeObjectURL(target.wavUrl);
-      const next = prev.filter((item) => item.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.wavUrl);
+        URL.revokeObjectURL(target.mp3Url);
+      }
+      const next = prev.filter((item) => item.id !== id);
       if (activeHistoryId === id) {
         setActiveHistoryId(next[0]?.id ?? null);
       }
@@ -447,10 +512,12 @@ export function App() {
   return (
     <div className="app-shell">
       <TopBar
+        activeTab={activeTab}
         provider={settings.provider}
         theme={settings.theme}
         sapiAvailable={sapiAvailable}
         localBackendAvailable={localBackendAvailable}
+        onTabChange={setActiveTab}
         onProviderChange={handleProviderChange}
         onToggleTheme={() =>
           setSettings((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }))
@@ -458,30 +525,10 @@ export function App() {
         onOpenSettings={() => setSettingsModalOpen(true)}
       />
 
-      <main className="workspace-grid">
-        <VoiceSidebar
-          provider={settings.provider}
-          voices={activeVoices}
-          selectedVoiceId={selectedVoice?.id ?? ''}
-          ratePercent={settings.ratePercent}
-          pitchPercent={settings.pitchPercent}
-          autoPlay={settings.autoPlay}
-          loadingVoices={loadingVoices}
-          previewingVoiceId={previewingVoiceId}
-          installingVoiceId={installingVoiceId}
-          kokoroProgress={kokoroProgress}
-          onSelectVoice={handleSelectVoice}
-          onPreviewVoice={(v) => void handlePreviewVoice(v)}
-          onInstallVoice={(id) => void handleInstallPiperVoice(id)}
-          onRefreshVoices={handleRefreshVoices}
-          onRateChange={(ratePercent) => setSettings((prev) => ({ ...prev, ratePercent }))}
-          onPitchChange={(pitchPercent) => setSettings((prev) => ({ ...prev, pitchPercent }))}
-          onAutoPlayChange={(autoPlay) => setSettings((prev) => ({ ...prev, autoPlay }))}
-        />
-
-        <div className="studio-main">
+      {activeTab === 'lexicon' ? (
+        <main className="page-container">
           {errorBanner && (
-            <div className="status-banner is-error" role="alert">
+            <div className="status-banner is-error" role="alert" style={{ marginBottom: 14 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <AlertCircle size={16} aria-hidden="true" />
                 {errorBanner}
@@ -491,29 +538,140 @@ export function App() {
               </button>
             </div>
           )}
-
-          <ScriptEditor
-            text={scriptText}
+          <LexiconPanel
+            entries={lexicon}
+            legalNormalize={settings.legalNormalize}
+            onChangeEntries={setLexicon}
+            onToggleLegalNormalize={(enabled) => setSettings((prev) => ({ ...prev, legalNormalize: enabled }))}
+            onTestRead={(expandedText) => {
+              if (selectedVoice) {
+                void handlePreviewVoice(selectedVoice, expandedText);
+              } else {
+                handleSpeakLive(expandedText);
+              }
+            }}
+          />
+        </main>
+      ) : activeTab === 'packs' ? (
+        <main className="page-container">
+          {errorBanner && (
+            <div className="status-banner is-error" role="alert" style={{ marginBottom: 14 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <AlertCircle size={16} aria-hidden="true" />
+                {errorBanner}
+              </span>
+              <button type="button" className="icon-btn" onClick={() => setErrorBanner(null)} aria-label="Fechar aviso">
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <VoicePacksPanel
+            localBackendAvailable={localBackendAvailable}
+            piperVoices={piperVoices}
+            browserPiperVoices={browserPiperVoices}
+            installedDiskMb={installedDiskMb}
+            installingVoiceId={installingVoiceId}
+            installProgress={packInstallProgress}
+            refreshing={refreshingPacks}
+            onInstallLocalVoice={handleInstallLocalPiperVoice}
+            onRemoveLocalVoice={handleRemoveLocalPiperVoice}
+            onInstallAllPtLocal={handleInstallAllPtLocal}
+            onRefreshCatalog={async () => {
+              setRefreshingPacks(true);
+              try {
+                await loadLocalCatalogs(false, true);
+              } finally {
+                setRefreshingPacks(false);
+              }
+            }}
+            onInstallBrowserVoice={handleInstallBrowserPiperVoice}
+            onRemoveBrowserVoice={handleRemoveBrowserPiperVoice}
+            onSelectAndUseVoice={(provider, vId) => {
+              setSettings((prev) => ({
+                ...prev,
+                provider,
+                selectedVoiceByProvider: { ...prev.selectedVoiceByProvider, [provider]: vId },
+              }));
+              setActiveTab('studio');
+            }}
+          />
+        </main>
+      ) : (
+        <main className="workspace-grid">
+          <VoiceSidebar
             provider={settings.provider}
-            isGenerating={isGenerating}
-            progressLabel={progressLabel}
-            canGenerate={scriptText.trim().length > 0}
-            onChangeText={setScriptText}
-            onGenerate={() => void handleGenerate()}
-            onCancel={handleCancel}
-            onSpeakLive={() => handleSpeakLive()}
+            voices={activeVoices}
+            selectedVoiceId={selectedVoice?.id ?? ''}
+            ratePercent={settings.ratePercent}
+            pitchSemitones={settings.pitchSemitones}
+            mp3Bitrate={settings.mp3Bitrate}
+            autoPlay={settings.autoPlay}
+            loadingVoices={loadingVoices}
+            previewingVoiceId={previewingVoiceId}
+            installingVoiceId={installingVoiceId}
+            modelProgress={modelProgress}
+            onSelectVoice={handleSelectVoice}
+            onPreviewVoice={(v) => void handlePreviewVoice(v)}
+            onInstallVoice={(id) => void handleInstallSidebarVoice(id)}
+            onRefreshVoices={handleRefreshVoices}
+            onRateChange={(ratePercent) => setSettings((prev) => ({ ...prev, ratePercent }))}
+            onPitchChange={(pitchSemitones) => setSettings((prev) => ({ ...prev, pitchSemitones }))}
+            onMp3BitrateChange={(mp3Bitrate: Mp3Bitrate) => setSettings((prev) => ({ ...prev, mp3Bitrate }))}
+            onAutoPlayChange={(autoPlay) => setSettings((prev) => ({ ...prev, autoPlay }))}
+            onOpenPacksTab={() => setActiveTab('packs')}
           />
 
-          <WaveformDeck item={activeItem} theme={settings.theme} autoPlay={settings.autoPlay} />
+          <div className="studio-main">
+            {errorBanner && (
+              <div className="status-banner is-error" role="alert">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <AlertCircle size={16} aria-hidden="true" />
+                  {errorBanner}
+                </span>
+                <button type="button" className="icon-btn" onClick={() => setErrorBanner(null)} aria-label="Fechar aviso">
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
-          <HistoryStrip
-            items={history}
-            activeId={activeHistoryId}
-            onSelect={setActiveHistoryId}
-            onRemove={handleRemoveHistory}
-          />
-        </div>
-      </main>
+            {activeTab === 'reader' ? (
+              <ReaderPanel
+                settings={settings}
+                voiceId={selectedVoice?.id ?? ''}
+                voiceName={selectedVoice?.name ?? settings.provider}
+                localBackendAvailable={localBackendAvailable}
+                lexicon={lexicon}
+                studioScriptText={scriptText}
+                onRateChange={(ratePercent) => setSettings((prev) => ({ ...prev, ratePercent }))}
+                onPitchChange={(pitchSemitones) => setSettings((prev) => ({ ...prev, pitchSemitones }))}
+              />
+            ) : (
+              <>
+                <ScriptEditor
+                  text={scriptText}
+                  provider={settings.provider}
+                  isGenerating={isGenerating}
+                  progressLabel={progressLabel}
+                  canGenerate={scriptText.trim().length > 0}
+                  onChangeText={setScriptText}
+                  onGenerate={() => void handleGenerate()}
+                  onCancel={handleCancel}
+                  onSpeakLive={() => handleSpeakLive()}
+                />
+
+                <WaveformDeck item={activeItem} theme={settings.theme} autoPlay={settings.autoPlay} />
+
+                <HistoryStrip
+                  items={history}
+                  activeId={activeHistoryId}
+                  onSelect={setActiveHistoryId}
+                  onRemove={handleRemoveHistory}
+                />
+              </>
+            )}
+          </div>
+        </main>
+      )}
 
       <ProviderSettingsModal
         isOpen={settingsModalOpen}
@@ -527,4 +685,5 @@ export function App() {
     </div>
   );
 }
+
 export default App;

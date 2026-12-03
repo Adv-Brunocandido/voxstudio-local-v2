@@ -1,4 +1,4 @@
-import { History, Play, Trash2 } from 'lucide-react';
+import { Download, History, Play, Trash2 } from 'lucide-react';
 import type { HistoryItem } from '../core/types';
 
 interface HistoryStripProps {
@@ -6,6 +6,17 @@ interface HistoryStripProps {
   readonly activeId: string | null;
   readonly onSelect: (id: string) => void;
   readonly onRemove: (id: string) => void;
+}
+
+function downloadMp3(blob: Blob, id: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `voxstudio-${id}.mp3`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function HistoryStrip({ items, activeId, onSelect, onRemove }: HistoryStripProps) {
@@ -20,7 +31,7 @@ export function HistoryStrip({ items, activeId, onSelect, onRemove }: HistoryStr
       </div>
 
       {items.length === 0 ? (
-        <p className="muted-note">Os áudios gerados nesta sessão aparecerão aqui para comparação e download.</p>
+        <p className="muted-note">Os áudios gerados nesta sessão aparecerão aqui para comparação e download em MP3/WAV.</p>
       ) : (
         <div className="history-list">
           {items.map((item) => {
@@ -34,6 +45,17 @@ export function HistoryStrip({ items, activeId, onSelect, onRemove }: HistoryStr
                   </span>
                 </div>
                 <div className="action-row">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 30 }}
+                    onClick={() => downloadMp3(item.mp3Blob, item.id)}
+                    aria-label={`Baixar MP3 de ${item.previewText}`}
+                    title="Baixar MP3"
+                  >
+                    <Download size={12} aria-hidden="true" />
+                    MP3
+                  </button>
                   <button
                     type="button"
                     className="icon-btn"

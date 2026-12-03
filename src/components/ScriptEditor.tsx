@@ -17,7 +17,7 @@ interface ScriptEditorProps {
 }
 
 const SAMPLE_SCRIPT_PT =
-  'Olá! Bem-vindo ao VoxStudio Local dois ponto zero. [pausa:600ms] Agora com vozes neurais brasileiras rodando diretamente na sua máquina, além de limpeza automática de Markdown e exportação em WAV e SRT.';
+  'Olá! Bem-vindo ao VoxStudio Local dois ponto um. [pausa:600ms] Conforme o Art. 5º do CPC e entendimento do STF, os honorários de R$ 1.500,00 têm acréscimo de 10% ao ano — agora exportados em MP3, WAV e SRT.';
 
 export function ScriptEditor({
   text,
@@ -194,8 +194,8 @@ export function ScriptEditor({
               disabled={!canGenerate || provider === 'webspeech'}
               title={
                 provider === 'webspeech'
-                  ? 'Web Speech só reproduz ao vivo. Use Piper Neural, Kokoro Navegador, SAPI, Azure ou OpenAI para gerar WAV + SRT.'
-                  : 'Gerar WAV + Legendas (Ctrl+Enter)'
+                  ? 'Web Speech só reproduz ao vivo. Use Piper Neural, Piper Navegador, Kokoro, SAPI ou Azure para gerar MP3 + WAV + SRT.'
+                  : 'Gerar MP3 + WAV + Legendas (Ctrl+Enter)'
               }
             >
               <Play size={15} aria-hidden="true" />

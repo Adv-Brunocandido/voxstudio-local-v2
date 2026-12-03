@@ -187,6 +187,15 @@ export function WaveformDeck({ item, theme, autoPlay }: WaveformDeckProps) {
           <div className="chip-row">
             <button
               type="button"
+              className="btn-primary"
+              style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+              onClick={() => triggerDownload(item.mp3Blob, `voxstudio-${item.id}.mp3`, 'audio/mpeg')}
+            >
+              <Download size={12} aria-hidden="true" />
+              Baixar MP3
+            </button>
+            <button
+              type="button"
               className="chip-btn"
               onClick={() => triggerDownload(item.wavBlob, `voxstudio-${item.id}.wav`, 'audio/wav')}
             >

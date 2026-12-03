@@ -13,7 +13,14 @@ export interface HealthResponse {
 export interface PiperVoicesResponse {
   readonly ok: boolean;
   readonly binaryInstalled: boolean;
+  readonly installedDiskMb?: number;
   readonly voices: VoiceOption[];
+}
+
+export interface PiperInstallProgressItem {
+  readonly voiceId: string;
+  readonly percent: number;
+  readonly stage: string;
 }
 
 export interface SynthApiResponse {
@@ -76,12 +83,24 @@ export function fetchHealth(): Promise<HealthResponse> {
   return requestJson<HealthResponse>('/api/health');
 }
 
-export function fetchPiperVoices(): Promise<PiperVoicesResponse> {
-  return requestJson<PiperVoicesResponse>('/api/piper/voices');
+export function fetchPiperVoices(refresh = false): Promise<PiperVoicesResponse> {
+  return requestJson<PiperVoicesResponse>(`/api/piper/catalog${refresh ? '?refresh=1' : ''}`);
+}
+
+export function fetchPiperInstallStatus(): Promise<{ readonly ok: boolean; readonly active: PiperInstallProgressItem[] }> {
+  return requestJson<{ readonly ok: boolean; readonly active: PiperInstallProgressItem[] }>('/api/piper/install-status');
 }
 
 export function installPiperVoice(voiceId: string): Promise<PiperVoicesResponse> {
   return requestJson<PiperVoicesResponse>('/api/piper/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ voiceId }),
+  });
+}
+
+export function removePiperVoice(voiceId: string): Promise<PiperVoicesResponse> {
+  return requestJson<PiperVoicesResponse>('/api/piper/remove', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ voiceId }),
@@ -163,7 +182,8 @@ export function synthesizeAzure(
     text: string;
     voice: string;
     ratePercent: number;
-    pitchPercent: number;
+    pitchSemitones?: number;
+    pitchPercent?: number;
   },
   signal?: AbortSignal,
   useLocalProxy = true
@@ -205,7 +225,8 @@ export async function synthesizeAzureDirect(
     text: string;
     voice: string;
     ratePercent: number;
-    pitchPercent: number;
+    pitchSemitones?: number;
+    pitchPercent?: number;
   },
   signal?: AbortSignal
 ): Promise<SynthApiResponse> {
@@ -216,7 +237,10 @@ export async function synthesizeAzureDirect(
   const localeMatch = /^([a-z]{2,3}-[A-Z]{2})-/i.exec(payload.voice);
   const locale = localeMatch?.[1] ?? 'pt-BR';
   const rateStr = `${payload.ratePercent >= 0 ? '+' : ''}${Math.round(payload.ratePercent)}%`;
-  const pitchStr = `${payload.pitchPercent >= 0 ? '+' : ''}${Math.round(payload.pitchPercent)}%`;
+  const pitchStr =
+    typeof payload.pitchSemitones === 'number'
+      ? `${payload.pitchSemitones >= 0 ? '+' : ''}${Math.max(-12, Math.min(12, Math.round(payload.pitchSemitones)))}st`
+      : `${(payload.pitchPercent ?? 0) >= 0 ? '+' : ''}${Math.round(payload.pitchPercent ?? 0)}%`;
   const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${escapeXml(locale)}'><voice name='${escapeXml(payload.voice)}'><prosody rate='${rateStr}' pitch='${pitchStr}'>${escapeXml(payload.text)}</prosody></voice></speak>`;
 
   const response = await fetch(`https://${cleanRegion}.tts.speech.microsoft.com/cognitiveservices/v1`, {
@@ -280,18 +304,26 @@ export async function synthesizeOpenAiCompatDirect(
   if (payload.apiKey.trim()) {
     headers['Authorization'] = `Bearer ${payload.apiKey.trim()}`;
   }
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: payload.model,
-      input: payload.text,
-      voice: payload.voice,
-      speed: payload.speed,
-      response_format: 'wav',
-    }),
-    ...(signal ? { signal } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: payload.model,
+        input: payload.text,
+        voice: payload.voice,
+        speed: payload.speed,
+        response_format: 'wav',
+      }),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Não foi possível conectar a ${payload.baseUrl}. Inicie seu servidor Kokoro-FastAPI local (porta 8880) ou clique em Provedores para configurar outra URL/API. (${detail})`
+    );
+  }
   if (!response.ok) {
     throw new Error(`OpenAI-compat synthesis falhou (${response.status})`);
   }

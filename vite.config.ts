@@ -5,7 +5,7 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   optimizeDeps: {
-    exclude: ['kokoro-js'],
+    exclude: ['kokoro-js', '@diffusionstudio/vits-web'],
   },
   server: {
     host: '127.0.0.1',

@@ -1,10 +1,15 @@
 export type ProviderId =
   | 'piper'
+  | 'piper-browser'
   | 'kokoro-browser'
   | 'sapi'
   | 'azure'
   | 'openai-compat'
   | 'webspeech';
+
+export type AppTab = 'studio' | 'reader' | 'lexicon' | 'packs';
+
+export type Mp3Bitrate = 96 | 128 | 192;
 
 export type ThemeMode = 'dark' | 'light';
 
@@ -21,6 +26,8 @@ export interface VoiceOption {
   readonly recommended?: boolean;
   readonly sizeMb?: number;
   readonly quality?: string;
+  readonly languageName?: string;
+  readonly numSpeakers?: number;
 }
 
 export type ScriptSegment =
@@ -80,7 +87,9 @@ export interface StudioSettings {
   readonly provider: ProviderId;
   readonly selectedVoiceByProvider: Record<ProviderId, string>;
   readonly ratePercent: number;
-  readonly pitchPercent: number;
+  readonly pitchSemitones: number;
+  readonly mp3Bitrate: Mp3Bitrate;
+  readonly legalNormalize: boolean;
   readonly autoPlay: boolean;
   readonly azure: AzureProviderConfig;
   readonly openaiCompat: OpenAiCompatConfig;
@@ -95,6 +104,8 @@ export interface HistoryItem {
   readonly durationMs: number;
   readonly wavUrl: string;
   readonly wavBlob: Blob;
+  readonly mp3Url: string;
+  readonly mp3Blob: Blob;
   readonly srt: string;
   readonly vtt: string;
   readonly cues: readonly SubtitleCue[];
