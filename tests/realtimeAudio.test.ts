@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ratePercentToPlaybackRate, semitonesToPitchFactor } from '../src/core/realtimeAudio';
+import {
+  attachRealtimeProsody,
+  ratePercentToPlaybackRate,
+  semitonesToPitchFactor,
+} from '../src/core/realtimeAudio';
 
 describe('realtimeAudio helpers', () => {
   it('maps semitones accurately and clamps [-12, +12]', () => {
@@ -16,5 +20,16 @@ describe('realtimeAudio helpers', () => {
     expect(ratePercentToPlaybackRate(50)).toBe(1.5);
     expect(ratePercentToPlaybackRate(100)).toBe(2);
     expect(ratePercentToPlaybackRate(500)).toBe(2);
+  });
+
+  it('keeps native audio path without requiring AudioContext when pitch is 0 (iOS Safari safe)', () => {
+    const fakeAudio = {
+      playbackRate: 1,
+      preservesPitch: false,
+    } as unknown as HTMLAudioElement;
+
+    attachRealtimeProsody(fakeAudio, 25, 0);
+    expect(fakeAudio.playbackRate).toBe(1.25);
+    expect(fakeAudio.preservesPitch).toBe(true);
   });
 });

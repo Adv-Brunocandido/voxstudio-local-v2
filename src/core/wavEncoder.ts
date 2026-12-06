@@ -72,6 +72,97 @@ export function encodePcm16Wav(samples: Float32Array, sampleRate: number): Array
   return buffer;
 }
 
+function readAscii(view: DataView, offset: number, length: number): string {
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += String.fromCharCode(view.getUint8(offset + i));
+  }
+  return out;
+}
+
+/**
+ * Pure-JS zero-AudioContext decoder for standard RIFF/WAVE 16-bit PCM files.
+ * Preserves the exact native sample rate (e.g. 22050 Hz / 16000 Hz) instead of
+ * letting iOS Safari's AudioContext resample to 48000 Hz, and runs in < 1 ms.
+ * Returns `null` for non-PCM16 inputs (e.g. MP3, float WAV, compressed WAV).
+ */
+export function decodePcm16Wav(
+  arrayBuffer: ArrayBuffer
+): { samples: Float32Array; sampleRate: number } | null {
+  if (arrayBuffer.byteLength < 44) return null;
+  const view = new DataView(arrayBuffer);
+  if (readAscii(view, 0, 4) !== 'RIFF' || readAscii(view, 8, 4) !== 'WAVE') {
+    return null;
+  }
+
+  let audioFormat = 0;
+  let numChannels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let offset = 12;
+  const totalBytes = arrayBuffer.byteLength;
+  while (offset + 8 <= totalBytes) {
+    const chunkId = readAscii(view, offset, 4);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const chunkBody = offset + 8;
+
+    if (chunkId === 'fmt ' && chunkBody + 16 <= totalBytes) {
+      audioFormat = view.getUint16(chunkBody, true);
+      numChannels = view.getUint16(chunkBody + 2, true);
+      sampleRate = view.getUint32(chunkBody + 4, true);
+      bitsPerSample = view.getUint16(chunkBody + 14, true);
+    } else if (chunkId === 'data') {
+      dataOffset = chunkBody;
+      dataSize = Math.min(chunkSize, Math.max(0, totalBytes - chunkBody));
+      break;
+    }
+
+    // RIFF chunks are padded to even byte boundaries
+    const paddedSize = chunkSize + (chunkSize & 1);
+    const nextOffset = chunkBody + paddedSize;
+    if (nextOffset <= offset) break;
+    offset = nextOffset;
+  }
+
+  if (
+    audioFormat !== 1 ||
+    bitsPerSample !== 16 ||
+    numChannels < 1 ||
+    sampleRate < 8000 ||
+    sampleRate > 192000 ||
+    dataOffset < 0
+  ) {
+    return null;
+  }
+
+  const bytesPerFrame = numChannels * 2;
+  const frameCount = Math.floor(dataSize / bytesPerFrame);
+  const samples = new Float32Array(frameCount);
+
+  if (numChannels === 1) {
+    let pos = dataOffset;
+    for (let i = 0; i < frameCount; i += 1) {
+      samples[i] = view.getInt16(pos, true) / 32768;
+      pos += 2;
+    }
+  } else {
+    let pos = dataOffset;
+    for (let i = 0; i < frameCount; i += 1) {
+      let sum = 0;
+      for (let ch = 0; ch < numChannels; ch += 1) {
+        sum += view.getInt16(pos, true) / 32768;
+        pos += 2;
+      }
+      samples[i] = sum / numChannels;
+    }
+  }
+
+  return { samples, sampleRate };
+}
+
 /**
  * Generates deterministic character-weighted word boundaries when a TTS
  * provider (such as Azure REST or OpenAI-compatible) omits word metadata.

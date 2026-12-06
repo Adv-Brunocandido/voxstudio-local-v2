@@ -14,7 +14,10 @@ declare module 'onnxruntime-web' {
   export const InferenceSession: {
     create(
       buffer: ArrayBuffer | Uint8Array,
-      options?: { executionProviders?: readonly string[] }
+      options?: {
+        executionProviders?: readonly string[];
+        graphOptimizationLevel?: 'disabled' | 'basic' | 'extended' | 'all';
+      }
     ): Promise<OrtInferenceSession>;
   };
 
@@ -28,6 +31,7 @@ declare module 'onnxruntime-web' {
     wasm: {
       wasmPaths?: string | Record<string, string>;
       numThreads?: number;
+      simd?: boolean;
     };
   };
 }

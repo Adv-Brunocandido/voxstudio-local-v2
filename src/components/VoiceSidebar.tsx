@@ -1,5 +1,7 @@
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   KeyRound,
   Loader2,
@@ -74,6 +76,7 @@ export function VoiceSidebar({
   const [localeFilter, setLocaleFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [mobileExpanded, setMobileExpanded] = useState<boolean>(false);
 
   const availableLocales = useMemo(() => {
     const unique = new Set<string>();
@@ -117,25 +120,64 @@ export function VoiceSidebar({
   }, [voices, localeFilter, genderFilter, searchQuery]);
 
   const tempoMultiplier = (1 + ratePercent / 100).toFixed(2);
+  const selectedVoice = useMemo(
+    () => voices.find((v) => v.id === selectedVoiceId) ?? voices[0] ?? null,
+    [voices, selectedVoiceId]
+  );
+  const pitchLabel = pitchSemitones > 0 ? `+${pitchSemitones} st` : `${pitchSemitones} st`;
 
   return (
     <aside className="panel sidebar-stack" aria-label="Configurações de voz">
-      <div className="panel-header">
-        <h2 className="panel-title">
-          <Volume2 size={16} aria-hidden="true" />
-          Vozes ({filteredVoices.length})
-        </h2>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onRefreshVoices}
-          disabled={loadingVoices}
-          aria-label="Atualizar lista de vozes"
-          title="Atualizar lista de vozes"
-        >
-          <RefreshCw size={14} aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        type="button"
+        className="mobile-voice-toggle"
+        aria-expanded={mobileExpanded}
+        onClick={() => setMobileExpanded((prev) => !prev)}
+      >
+        <span className="mobile-voice-summary">
+          <span className="mobile-voice-kicker">
+            <Volume2 size={14} aria-hidden="true" />
+            Voz ativa ({filteredVoices.length})
+          </span>
+          <strong className="mobile-voice-name">
+            {selectedVoice ? selectedVoice.name : 'Selecionar voz...'}
+          </strong>
+          <span className="mobile-voice-meta tabular">
+            {tempoMultiplier}x · {pitchLabel} · MP3 {mp3Bitrate}k
+          </span>
+        </span>
+        <span className="mobile-voice-cta">
+          {mobileExpanded ? 'Fechar' : 'Trocar'}
+          {mobileExpanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+        </span>
+      </button>
+
+      {modelProgress && !mobileExpanded && (
+        <div className="info-box mobile-only-progress" style={{ margin: 0 }}>
+          <div className="tabular" style={{ marginBottom: 4 }}>{modelProgress.label}</div>
+          <div className="progress-track" aria-hidden="true">
+            <div className="progress-fill" style={{ width: `${modelProgress.percent}%` }} />
+          </div>
+        </div>
+      )}
+
+      <div className={`sidebar-body${mobileExpanded ? ' is-mobile-open' : ''}`}>
+        <div className="panel-header">
+          <h2 className="panel-title">
+            <Volume2 size={16} aria-hidden="true" />
+            Vozes ({filteredVoices.length})
+          </h2>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onRefreshVoices}
+            disabled={loadingVoices}
+            aria-label="Atualizar lista de vozes"
+            title="Atualizar lista de vozes"
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
+        </div>
 
       {provider === 'azure' && !azureKeyConfigured && (
         <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={onOpenSettings}>
@@ -368,6 +410,7 @@ export function VoiceSidebar({
         />
         Reproduzir automaticamente após gerar
       </label>
+      </div>
     </aside>
   );
 }

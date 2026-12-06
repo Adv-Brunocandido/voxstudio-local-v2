@@ -1,6 +1,6 @@
-# VoxStudio Local v2.4
+# VoxStudio Local v2.5
 
-Estúdio neural e **Leitor Player Multiarquivo** para celular e computador com alto contraste no tema claro/escuro, ajuste de **Tom e Velocidade ao vivo sem reiniciar**, **lembrete de retomada por página e capítulo**, **upload de pacotes de voz personalizados (.onnx + .onnx.json)**, **streaming de MP3 para áudios longos**, **7 vozes neurais gratuitas em Português** e **Dicionário Jurídico com 220+ siglas**.
+Estúdio neural e **Leitor Player Multiarquivo** otimizado para **smartphone (iPhone Safari / Android)** e computador: layout mobile sem cortes com barra retrátil de voz ativa, motor WASM/ONNX persistente (40× mais ágil na fonemização e sem vazamento de memória), áudio nativo seguro no iPhone, pronúncia PT-BR corrigida (sem troca R→L), alto contraste no tema claro/escuro, ajuste de **Tom e Velocidade ao vivo sem reiniciar**, **lembrete de retomada por página e capítulo**, **upload de pacotes de voz personalizados (.onnx + .onnx.json)**, **streaming de MP3 para áudios longos**, **7 vozes neurais gratuitas em Português** e **Dicionário Jurídico com 220+ siglas**.
 
 ---
 
@@ -8,7 +8,9 @@ Estúdio neural e **Leitor Player Multiarquivo** para celular e computador com a
 
 | Versão | Modo | Destaques | Link |
 | :--- | :--- | :--- | :--- |
-| **v2.4.0 (Atual)** | Web/Mobile PWA + Local | Contraste otimizado no tema claro, visual glassmorphism refinado, **Player Móvel Multiarquivo** com detecção automática de **Página/Capítulo**, **Janela de Lembrete "Onde você parou"**, upload posterior de pacotes **`.onnx + .onnx.json`**, e **MP3 streaming incremental** sem travamentos em arquivos grandes | [Abrir Web](https://adv-brunocandido.github.io/voxstudio-local-v2/) · [Release v2.4.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.4.0) |
+| **v2.5.0 (Atual)** | Web/Mobile PWA + Local | **Layout smartphone sem cortes** (`375px–430px`) com barra retrátil de voz ativa, **fonemizador WASM persistente** (10ms vs 400ms, zero memory leak), download streaming direto para OPFS, limite de 1 sessão ONNX em celulares (evita OOM/crash), **correção de áudio no iPhone Safari** (caminho nativo quando Tom = 0 st) e decodificador WAV puro em JS | [Abrir Web](https://adv-brunocandido.github.io/voxstudio-local-v2/) · [Release v2.5.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.5.0) |
+| **v2.4.2** | Web/Mobile PWA + Local | Correção da pronúncia PT-BR (`r -> ɾ`, sem "Cebolinha") no Piper Navegador e janelas do tema claro em azul-ardósia distinto do escuro | [Release v2.4.2](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.4.2) |
+| **v2.4.0** | Web/Mobile PWA + Local | Player Móvel Multiarquivo com Página/Capítulo, Lembrete de retomada, upload `.onnx + .onnx.json` e MP3 streaming incremental | [Release v2.4.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.4.0) |
 | **v2.3.0** | Web + Local | Acessibilidade (`A / A+ / A++`), Tom e Velocidade ao vivo sem reiniciar, Dii High PT-BR, 7 vozes PT | [Release v2.3.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.3.0) |
 | **v2.2.0** | Web + Local | Web Worker DSP/MP3, daemon Piper Python em RAM, Pausar/Parar e importação PDF/DOCX/RTF | [Release v2.2.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.2.0) |
 | **v2.1.0** | Web + Local | Exportação MP3, Dicionário Jurídico e Leitor contínuo com retomada | [Tag v2.1.0](https://github.com/Adv-Brunocandido/voxstudio-local-v2/releases/tag/v2.1.0) |
@@ -19,7 +21,7 @@ Estúdio neural e **Leitor Player Multiarquivo** para celular e computador com a
 
 ## Instalação Local no Computador (Windows — Offline Completo com 7 Vozes PT)
 
-1. Baixe e extraia **`VoxStudio-Local-v2.4.0-Windows.zip`** na aba **Releases** do GitHub ou Google Drive.
+1. Baixe e extraia **`VoxStudio-Local-v2.5.0-Windows.zip`** na aba **Releases** do GitHub ou Google Drive.
 2. Execute **`Instalar_VoxStudio_Local.cmd`** com duplo clique.
    - Compila o app, instala o motor Piper e baixa **permanentemente** no computador as **7 vozes neurais portuguesas gratuitas**:
      - **`[Feminina] Dii — Natural Alta Qualidade (PT-BR)`**

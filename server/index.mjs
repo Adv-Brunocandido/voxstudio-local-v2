@@ -508,7 +508,7 @@ const server = http.createServer(async (req, res) => {
       const installedCount = piperState.voices.filter((v) => v.installed).length;
       sendJson(res, 200, {
         ok: true,
-        version: '2.4.2',
+        version: '2.5.0',
         engine: 'voxstudio-local-v2',
         platform: process.platform,
         sapiAvailable: process.platform === 'win32',
@@ -638,5 +638,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[VoxStudio Local v2.4] API listening on http://${HOST}:${PORT}${SERVE_DIST ? ' (serving dist/)' : ''}`);
+  console.log(`[VoxStudio Local v2.5] API listening on http://${HOST}:${PORT}${SERVE_DIST ? ' (serving dist/)' : ''}`);
 });

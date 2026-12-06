@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createSilenceBuffer,
+  decodePcm16Wav,
   encodePcm16Wav,
   estimateWordBoundaries,
   spliceAudioSegments,
@@ -75,5 +76,21 @@ describe('wavEncoder', () => {
     expect(boundaries[0]?.offsetMs).toBe(0);
     const last = boundaries[2];
     expect(last ? last.offsetMs + last.durationMs : 0).toBe(1200);
+  });
+
+  it('decodes PCM16 mono WAV directly in pure JS preserving native sample rate', () => {
+    const input = new Float32Array([-0.75, -0.25, 0, 0.25, 0.75]);
+    const wav = encodePcm16Wav(input, 22050);
+    const decoded = decodePcm16Wav(wav);
+
+    expect(decoded).not.toBeNull();
+    expect(decoded?.sampleRate).toBe(22050);
+    expect(decoded?.samples.length).toBe(input.length);
+    for (let i = 0; i < input.length; i += 1) {
+      expect(decoded?.samples[i] ?? 0).toBeCloseTo(input[i] ?? 0, 3);
+    }
+
+    // Non-WAV input returns null so callers can fall back to AudioContext
+    expect(decodePcm16Wav(new ArrayBuffer(16))).toBeNull();
   });
 });

@@ -11,7 +11,7 @@ import { synthesizeKokoroBrowser } from './kokoroBrowser';
 import { preprocessSpeechText } from './legalNormalizer';
 import type { LexiconEntry } from './lexicon';
 import { parseScriptSegments } from './pauseParser';
-import { synthesizePiperBrowser } from './piperBrowser';
+import { synthesizePiperBrowserPcm } from './piperBrowser';
 import { formatSrt, formatVtt, groupWordBoundariesToCues } from './subtitleGenerator';
 import { chunkSpeechText } from './textCleaner';
 import type {
@@ -22,6 +22,7 @@ import type {
 } from './types';
 import {
   createSilenceBuffer,
+  decodePcm16Wav,
   encodePcm16Wav,
   estimateWordBoundaries,
   resampleMonoLinear,
@@ -59,10 +60,19 @@ function getSharedAudioContext(): AudioContext {
   return sharedAudioCtx;
 }
 
-/** Decodes any browser-supported audio Blob (WAV/MP3) to mono Float32Array samples. */
+/**
+ * Decodes any browser-supported audio Blob (WAV/MP3) to mono Float32Array samples.
+ * Fast-paths PCM16 WAV in pure JS (zero AudioContext, preserves exact native
+ * sample rate on iOS Safari instead of forcing 48 kHz resampling).
+ */
 export async function decodeBlobToMono(blob: Blob): Promise<{ samples: Float32Array; sampleRate: number }> {
-  const ctx = getSharedAudioContext();
   const arrayBuffer = await blob.arrayBuffer();
+  const fastWav = decodePcm16Wav(arrayBuffer);
+  if (fastWav) {
+    return fastWav;
+  }
+
+  const ctx = getSharedAudioContext();
   const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
   const channelCount = audioBuffer.numberOfChannels;
   const length = audioBuffer.length;
@@ -140,10 +150,9 @@ export async function synthesizeProcessedChunk(
     rawSamples = decoded.samples;
     sampleRate = decoded.sampleRate;
   } else if (provider === 'piper-browser') {
-    const blob = await synthesizePiperBrowser(text, voiceId || 'pt_BR-dii-high', onModelProgress);
-    const decoded = await decodeBlobToMono(blob);
-    rawSamples = decoded.samples;
-    sampleRate = decoded.sampleRate;
+    const direct = await synthesizePiperBrowserPcm(text, voiceId || 'pt_BR-dii-high', onModelProgress);
+    rawSamples = direct.samples;
+    sampleRate = direct.sampleRate;
     applyTempoDsp = bakeProsody;
   } else if (provider === 'kokoro-browser') {
     const blob = await synthesizeKokoroBrowser(text, voiceId || 'af_heart', tempoFactor, onModelProgress);

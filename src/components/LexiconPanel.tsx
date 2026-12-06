@@ -334,7 +334,7 @@ export function LexiconPanel({
           <h3 className="panel-title">
             Verbetes Cadastrados ({filtered.length} de {entries.length})
           </h3>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: 260 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 200px', maxWidth: 280, minWidth: 0 }}>
             <Search size={14} aria-hidden="true" />
             <input
               type="search"

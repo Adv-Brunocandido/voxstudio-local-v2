@@ -131,11 +131,26 @@ interface AttachedAudioChain {
 
 const attachedChains = new WeakMap<HTMLAudioElement, AttachedAudioChain>();
 let sharedRealtimeCtx: AudioContext | null = null;
+let gestureUnlockRegistered = false;
+
+function ensureGestureUnlock(): void {
+  if (gestureUnlockRegistered || typeof window === 'undefined') return;
+  gestureUnlockRegistered = true;
+  const unlock = (): void => {
+    if (sharedRealtimeCtx && sharedRealtimeCtx.state === 'suspended') {
+      void sharedRealtimeCtx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+}
 
 function getRealtimeContext(): AudioContext | null {
   if (typeof window === 'undefined' || typeof window.AudioContext === 'undefined') {
     return null;
   }
+  ensureGestureUnlock();
   if (!sharedRealtimeCtx || sharedRealtimeCtx.state === 'closed') {
     sharedRealtimeCtx = new window.AudioContext();
   }
@@ -156,6 +171,11 @@ function applyPreservesPitch(audio: HTMLAudioElement): void {
  * Attaches a live Web Audio pitch shifter + pitch-preserving playbackRate
  * controller to an HTMLAudioElement so Speed & Pitch sliders take effect
  * instantaneously while audio is playing without restarting playback.
+ *
+ * IMPORTANT (iOS Safari safety): When pitchSemitones is 0 and no Web Audio
+ * chain is attached yet, we intentionally keep the element on its native
+ * output path instead of calling createMediaElementSource(). Otherwise iOS
+ * Safari mutes async-started <audio> when AudioContext is suspended.
  */
 export function attachRealtimeProsody(
   audio: HTMLAudioElement | null | undefined,
@@ -168,8 +188,9 @@ export function attachRealtimeProsody(
 
   let chain = attachedChains.get(audio);
   if (!chain) {
-    // Lazily create Web Audio chain only when pitch != 0 or already attached,
-    // or attach eagerly once if AudioContext is supported cleanly.
+    if (Math.abs(pitchSemitones) < 0.05) {
+      return;
+    }
     const ctx = getRealtimeContext();
     if (!ctx) return;
     try {
