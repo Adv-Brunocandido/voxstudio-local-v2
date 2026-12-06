@@ -25,6 +25,7 @@
   --surface-overlay: hsla(222, 26%, 17%, 0.94);
   --surface-inset: hsl(224 34% 8%);
   --surface-editor: hsl(220 26% 14%);
+  --surface-editor-focus: hsl(220 27% 17%);
   --surface-modal: hsl(224 32% 10%);
 
   --topbar-bg: hsla(225, 36%, 7%, 0.86);
@@ -91,20 +92,21 @@
     linear-gradient(90deg, hsla(220, 32%, 38%, 0.045) 1px, transparent 1px);
   --bg-ambient-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
 
-  /* Janelas escuras estilo glassmorphism fintech com fonte de alto contraste */
-  --surface-raised: hsla(223, 32%, 11%, 0.96);
-  --surface-overlay: hsl(222 25% 19%);
-  --surface-inset: hsl(224 34% 8%);
-  --surface-editor: hsl(220 27% 15%);
-  --surface-modal: hsl(223 34% 10%);
+  /* Janelas em tom azul-ardósia escuro mais claro (distinto do Modo Escuro) com fonte branca de alto contraste */
+  --surface-raised: hsla(217, 26%, 24%, 0.96);
+  --surface-overlay: hsl(217 24% 31%);
+  --surface-inset: hsl(218 28% 19%);
+  --surface-editor: hsl(217 25% 28%);
+  --surface-editor-focus: hsl(217 26% 31%);
+  --surface-modal: hsl(218 28% 22%);
 
-  --border-subtle: hsla(216, 36%, 85%, 0.15);
-  --border-strong: hsla(216, 38%, 88%, 0.29);
-  --border-input: hsla(216, 34%, 84%, 0.25);
+  --border-subtle: hsla(214, 42%, 90%, 0.18);
+  --border-strong: hsla(214, 46%, 94%, 0.34);
+  --border-input: hsla(214, 42%, 92%, 0.28);
 
-  --text-primary: hsl(210 40% 98%);
-  --text-secondary: hsl(215 26% 86%);
-  --text-muted: hsl(215 20% 71%);
+  --text-primary: hsl(0 0% 100%);
+  --text-secondary: hsl(214 34% 90%);
+  --text-muted: hsl(214 24% 78%);
 
   --accent: hsl(160 76% 42%);
   --accent-hover: hsl(160 76% 48%);

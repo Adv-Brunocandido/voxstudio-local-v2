@@ -1,6 +1,6 @@
 {
   "name": "voxstudio-local-v2",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "private": true,
   "type": "module",
   "description": "VoxStudio Local 2.4 — Estúdio e Leitor Neural TTS multiarquivo (celular/PC) com lembrete por página/capítulo, upload de pacotes de voz ONNX e MP3 streaming.",

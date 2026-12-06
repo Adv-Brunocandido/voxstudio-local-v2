@@ -131,6 +131,7 @@ export function computeChunkCacheKey(params: {
   readonly lexiconHash: string;
 }): string {
   const payload = [
+    'v2',
     params.provider,
     params.voiceId,
     String(params.ratePercent),

@@ -749,7 +749,7 @@ button:disabled {
 
 .script-textarea:focus {
   border-color: var(--accent);
-  background-color: hsl(220 27% 17%);
+  background-color: var(--surface-editor-focus);
   box-shadow: 0 0 0 3px var(--accent-muted);
 }
 

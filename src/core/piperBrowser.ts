@@ -22,7 +22,7 @@ export interface BrowserPiperEntry {
   readonly description: string;
 }
 
-interface PiperConfig {
+export interface PiperConfig {
   readonly audio?: { readonly sample_rate?: number };
   readonly espeak?: { readonly voice?: string };
   readonly inference?: {
@@ -30,6 +30,8 @@ interface PiperConfig {
     readonly length_scale?: number;
     readonly noise_w?: number;
   };
+  readonly phoneme_id_map?: Record<string, readonly number[]>;
+  readonly vowel_clusters?: ReadonlyArray<readonly [string, string]>;
   readonly speaker_id_map?: Record<string, number>;
 }
 
@@ -437,20 +439,99 @@ async function getWarmSession(
   }
 }
 
-async function phonemizeText(text: string, espeakVoice: string): Promise<number[]> {
+/**
+ * Normalizes legacy `@diffusionstudio/piper-wasm` espeak-ng phonemes for Brazilian
+ * Portuguese models (which were trained with modern espeak-ng):
+ *  - `r` (ID 30, nearly unseen in PT-BR models -> causes R->L "Cebolinha" artifacts) => `ɾ` (ID 92)
+ *  - `æ` (ID 39, unseen in PT-BR models) => `ɐ` (ID 50)
+ *  - epenthetic `ə` right after `ɾ` (`ɾ ə` in "artigo", "urgência") => dropped
+ *  - merges `vowel_clusters` (e.g. `e` + `ɪ` => `eɪ`) when present in `phoneme_id_map`
+ */
+export function normalizeBrowserPiperPhonemes(
+  rawPhonemes: readonly string[],
+  espeakVoice: string,
+  config: PiperConfig
+): string[] {
+  const isPt = espeakVoice.toLowerCase().startsWith('pt');
+  const idMap = config.phoneme_id_map;
+  const out: string[] = [];
+
+  for (let i = 0; i < rawPhonemes.length; i += 1) {
+    let ph = rawPhonemes[i] ?? '';
+    if (!ph) continue;
+
+    if (isPt) {
+      // Fix Cebolinha R->L in consonant clusters ("trata", "prazo", "processo")
+      if (ph === 'r' && (!idMap || idMap['ɾ'])) {
+        ph = 'ɾ';
+      } else if (ph === 'æ' && (!idMap || idMap['ɐ'])) {
+        ph = 'ɐ';
+      } else if (ph === 'ə' && out[out.length - 1] === 'ɾ') {
+        continue;
+      }
+    }
+
+    // Merge vowel diphthongs supported by the model config (e.g. "e" + "ɪ" -> "eɪ")
+    const nextPh = rawPhonemes[i + 1];
+    if (nextPh && idMap) {
+      const pair = `${ph}${nextPh}`;
+      const isDeclaredCluster =
+        config.vowel_clusters?.some(([a, b]) => a === ph && b === nextPh) ?? false;
+      if (isDeclaredCluster && idMap[pair]) {
+        out.push(pair);
+        i += 1;
+        continue;
+      }
+    }
+
+    out.push(ph);
+  }
+
+  return out;
+}
+
+/** Converts normalized IPA phonemes into Piper VITS input IDs using the model's `phoneme_id_map`. */
+export function mapPhonemesToIds(
+  phonemes: readonly string[],
+  idMap: Record<string, readonly number[]>
+): number[] {
+  const bos = idMap['^'] ?? [1];
+  const eos = idMap['$'] ?? [2];
+  const pad = idMap['_'] ?? [0];
+  const ids: number[] = [...bos, ...pad];
+
+  for (const ph of phonemes) {
+    const mapped = idMap[ph];
+    if (mapped && mapped.length > 0) {
+      ids.push(...mapped, ...pad);
+    }
+  }
+
+  ids.push(...eos);
+  return ids;
+}
+
+async function phonemizeText(
+  text: string,
+  espeakVoice: string,
+  config: PiperConfig
+): Promise<number[]> {
   const createPiperPhonemize = await getPhonemizeFactory();
   const clean = text.trim();
   if (!clean) return [];
 
-  const phonemeIds = await new Promise<number[]>((resolve, reject) => {
+  const result = await new Promise<{ phonemeIds: number[]; phonemes: string[] }>((resolve, reject) => {
     let resolved = false;
     createPiperPhonemize({
       print: (line: string) => {
         try {
-          const parsed = JSON.parse(line) as { phoneme_ids?: number[] };
-          if (Array.isArray(parsed.phoneme_ids)) {
+          const parsed = JSON.parse(line) as { phoneme_ids?: number[]; phonemes?: string[] };
+          if (Array.isArray(parsed.phoneme_ids) || Array.isArray(parsed.phonemes)) {
             resolved = true;
-            resolve(parsed.phoneme_ids);
+            resolve({
+              phonemeIds: Array.isArray(parsed.phoneme_ids) ? parsed.phoneme_ids : [],
+              phonemes: Array.isArray(parsed.phonemes) ? parsed.phonemes : [],
+            });
           }
         } catch {
           // Ignore non-json debug lines
@@ -476,12 +557,17 @@ async function phonemizeText(text: string, espeakVoice: string): Promise<number[
           '--espeak_data',
           '/espeak-ng-data',
         ]);
-        if (!resolved) resolve([]);
+        if (!resolved) resolve({ phonemeIds: [], phonemes: [] });
       })
       .catch(reject);
   });
 
-  return phonemeIds;
+  if (result.phonemes.length > 0 && config.phoneme_id_map) {
+    const normalized = normalizeBrowserPiperPhonemes(result.phonemes, espeakVoice, config);
+    return mapPhonemesToIds(normalized, config.phoneme_id_map);
+  }
+
+  return result.phonemeIds;
 }
 
 export async function listBrowserPiperVoices(): Promise<VoiceOption[]> {
@@ -606,7 +692,7 @@ export async function synthesizePiperBrowser(
   ]);
 
   const espeakVoice = config.espeak?.voice ?? (entry.locale.toLowerCase().startsWith('pt') ? 'pt-br' : 'en-us');
-  const phonemeIds = await phonemizeText(text, espeakVoice);
+  const phonemeIds = await phonemizeText(text, espeakVoice, config);
   if (phonemeIds.length === 0) {
     return new Blob([encodePcm16Wav(new Float32Array(2205), 22050)], { type: 'audio/wav' });
   }
